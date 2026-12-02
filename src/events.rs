@@ -489,7 +489,6 @@ pub struct AuditConfigChangedEvent {
     pub timestamp: u64,
 }
 
-
 /// Consumer-side payload for `index_generation_bumped_event` (Issue #850).
 ///
 /// The chain currently exposes index generation through `get_health_probes`
@@ -499,6 +498,8 @@ pub struct AuditConfigChangedEvent {
 /// `remove_from_index` cause. Keeping it as a plain payload (rather than a new
 /// `#[contractevent]`) preserves the existing event ABI and subgraph parity
 /// tables while `tests/event_replay.rs` pins the replay semantics.
+// Documentation-only schema (see above); not emitted on-chain.
+#[allow(dead_code)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexGenerationBumpedPayload {
     /// Generation before the bump.

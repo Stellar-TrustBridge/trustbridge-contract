@@ -341,7 +341,6 @@ fn every_contractevent_has_replay_coverage() {
     }
 }
 
-
 // ── Issue #850: IndexGenerationBumped payload replay ───────────────────────
 
 /// A cursor-invalidating bump delivery. Dedupe key is the RPC envelope, while
@@ -439,7 +438,10 @@ fn index_generation_bumped_replay_is_idempotent_and_matches_fixture() {
     assert_eq!(consumer.ignored, 1);
     assert_eq!(consumer.generation, Some(1));
     assert!(consumer.accept_cursor(1));
-    assert!(!consumer.accept_cursor(0), "pre-bump cursor must be invalid");
+    assert!(
+        !consumer.accept_cursor(0),
+        "pre-bump cursor must be invalid"
+    );
 }
 
 #[test]
@@ -463,6 +465,7 @@ fn index_generation_bumped_rejects_malformed_empty_reason() {
     assert_eq!(consumer.rejected_malformed, 1);
     assert_eq!(consumer.applied, 0);
     assert_eq!(consumer.generation, None);
+}
 
 // ── Reverify event absence & authoritative poll API ──────────────────────────
 
@@ -510,12 +513,8 @@ fn pending_reverify_flag_set_and_clear_emit_no_dedicated_events_and_poll_works()
         .unwrap();
     });
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::verify(
-            env.clone(),
-            admin.clone(),
-            SString::from_str(&env, "alice"),
-        )
-        .unwrap();
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
     });
 
     // Re-register to new address -> sets pending_reverify = true, emits ONLY registered_event.
@@ -532,7 +531,8 @@ fn pending_reverify_flag_set_and_clear_emit_no_dedicated_events_and_poll_works()
     let set_events = set_filtered.events();
     assert_eq!(set_events.len(), 1);
     let ContractEventBody::V0(v0) = &set_events[0].body;
-    let expected_reg = ScVal::try_from_val(&env, &Symbol::new(&env, "registered_event").to_val()).unwrap();
+    let expected_reg =
+        ScVal::try_from_val(&env, &Symbol::new(&env, "registered_event").to_val()).unwrap();
     assert_eq!(v0.topics.first(), Some(&expected_reg));
 
     let pending_after_set = env.as_contract(&contract_id, || {
@@ -545,18 +545,15 @@ fn pending_reverify_flag_set_and_clear_emit_no_dedicated_events_and_poll_works()
 
     // Verify -> clears pending_reverify, emits ONLY verified_event.
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::verify(
-            env.clone(),
-            admin.clone(),
-            SString::from_str(&env, "alice"),
-        )
-        .unwrap();
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
     });
     let clear_filtered = env.events().all().filter_by_contract(&contract_id);
     let clear_events = clear_filtered.events();
     assert_eq!(clear_events.len(), 1);
     let ContractEventBody::V0(v0) = &clear_events[0].body;
-    let expected_ver = ScVal::try_from_val(&env, &Symbol::new(&env, "verified_event").to_val()).unwrap();
+    let expected_ver =
+        ScVal::try_from_val(&env, &Symbol::new(&env, "verified_event").to_val()).unwrap();
     assert_eq!(v0.topics.first(), Some(&expected_ver));
 
     let pending_after_clear = env.as_contract(&contract_id, || {
@@ -598,12 +595,8 @@ fn event_only_tracking_misses_migrated_reverify_flag_on_rename() {
         .unwrap();
     });
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::verify(
-            env.clone(),
-            admin.clone(),
-            SString::from_str(&env, "alice"),
-        )
-        .unwrap();
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
     });
     env.as_contract(&contract_id, || {
         TrustBridgeContract::register(
@@ -629,11 +622,13 @@ fn event_only_tracking_misses_migrated_reverify_flag_on_rename() {
     let rename_events = rename_filtered.events();
     assert_eq!(rename_events.len(), 1);
     let ContractEventBody::V0(v0) = &rename_events[0].body;
-    let expected_topic = ScVal::try_from_val(&env, &Symbol::new(&env, "renamed_event").to_val()).unwrap();
+    let expected_topic =
+        ScVal::try_from_val(&env, &Symbol::new(&env, "renamed_event").to_val()).unwrap();
     assert_eq!(v0.topics.first(), Some(&expected_topic));
     // `verification_cleared` is false in the event data map, yet `alice2` is
     // still flagged in `get_pending_reverify`.
-    let key_scval = ScVal::try_from_val(&env, &Symbol::new(&env, "verification_cleared").to_val()).unwrap();
+    let key_scval =
+        ScVal::try_from_val(&env, &Symbol::new(&env, "verification_cleared").to_val()).unwrap();
     let ScVal::Map(Some(map)) = &v0.data else {
         panic!("expected ScVal::Map for RenamedEvent data");
     };

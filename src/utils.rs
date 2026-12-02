@@ -751,9 +751,11 @@ mod tests {
 
         // Length preservation invariant across all ASCII characters
         for c in b'A'..=b'Z' {
-            let str_val = core::str::from_utf8(&[c]).unwrap();
+            let upper = [c];
+            let str_val = core::str::from_utf8(&upper).unwrap();
             let folded = canonicalize_username(&env, &s(&env, str_val));
-            let expected_lower = core::str::from_utf8(&[c + 0x20]).unwrap();
+            let lower = [c + 0x20];
+            let expected_lower = core::str::from_utf8(&lower).unwrap();
             assert_eq!(folded, s(&env, expected_lower));
             assert_eq!(folded.len(), 1);
         }
@@ -764,14 +766,8 @@ mod tests {
         let env = Env::default();
 
         // ASCII matches
-        assert!(eq_ignore_ascii_case(
-            &s(&env, "ALICE"),
-            &s(&env, "alice")
-        ));
-        assert!(eq_ignore_ascii_case(
-            &s(&env, "ILKER"),
-            &s(&env, "ilker")
-        ));
+        assert!(eq_ignore_ascii_case(&s(&env, "ALICE"), &s(&env, "alice")));
+        assert!(eq_ignore_ascii_case(&s(&env, "ILKER"), &s(&env, "ilker")));
 
         // Locale-specific confusables must NOT match ASCII
         assert!(!eq_ignore_ascii_case(

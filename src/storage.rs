@@ -1399,14 +1399,6 @@ pub fn get_pending_reverify(env: &Env, github_username: &String) -> bool {
 }
 
 pub fn set_pending_reverify(env: &Env, github_username: &String, flag: bool) {
-    let key = (PENDING_REVERIFY_KEY, canon(env, github_username));
-    if flag {
-        env.storage().persistent().set(&key, &true);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
-    } else {
-        env.storage().persistent().remove(&key);
     // A `false` flag is the absence of a pending re-verification, so it is
     // stored as a removed key rather than as a persisted `false` — that keeps
     // `has` consistent with `get_pending_reverify` and leaves no stale entry
@@ -1414,6 +1406,9 @@ pub fn set_pending_reverify(env: &Env, github_username: &String, flag: bool) {
     if flag {
         let key = (PENDING_REVERIFY_KEY, canon(env, github_username));
         env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
     } else {
         clear_pending_reverify(env, github_username);
     }
@@ -1431,7 +1426,7 @@ pub fn clear_pending_reverify(env: &Env, github_username: &String) {
 /// the legacy flat index, whose footprint grows with the registry. A page
 /// may contain fewer matches than the limit. Advance by the effective limit
 /// (20 when `limit == 0`), not by the number of matches.
-
+///
 /// Exposed on the contract ABI as `TrustBridgeContract::get_pending_reverify`.
 /// The scan visits at most `limit` index entries (so work per call stays
 /// bounded, though `get_index_page` deserializes the flat `INDEX_KEY` on each
@@ -3122,6 +3117,8 @@ mod pending_reverify_tests {
                 .unwrap()
                 .is_empty());
             assert_eq!(get_pending_reverify_page(&env, 0, 20).unwrap().len(), 1);
+        });
+    }
 
     /// limit == 0 selects DEFAULT_PAGE_LIMIT (20), not an unbounded scan.
     /// Registering DEFAULT_PAGE_LIMIT + 5 flagged users proves the default
@@ -3140,7 +3137,10 @@ mod pending_reverify_tests {
             let first = get_pending_reverify_page(&env, 0, 0).unwrap();
             assert_eq!(first.len(), DEFAULT_PAGE_LIMIT);
             assert_eq!(first.get(0).unwrap(), name(&env, "user000"));
-            assert_eq!(first.get(DEFAULT_PAGE_LIMIT - 1).unwrap(), name(&env, "user019"));
+            assert_eq!(
+                first.get(DEFAULT_PAGE_LIMIT - 1).unwrap(),
+                name(&env, "user019")
+            );
 
             let second = get_pending_reverify_page(&env, DEFAULT_PAGE_LIMIT, 0).unwrap();
             assert_eq!(second.len(), 5);
@@ -3164,7 +3164,11 @@ mod pending_reverify_tests {
             assert_eq!(page.len(), 25);
             assert_eq!(page.get(0).unwrap(), name(&env, "max000"));
             assert_eq!(page.get(24).unwrap(), name(&env, "max024"));
-            assert!(get_pending_reverify_page(&env, MAX_PAGE_LIMIT, MAX_PAGE_LIMIT).unwrap().is_empty());
+            assert!(
+                get_pending_reverify_page(&env, MAX_PAGE_LIMIT, MAX_PAGE_LIMIT)
+                    .unwrap()
+                    .is_empty()
+            );
         });
     }
 
@@ -3175,13 +3179,21 @@ mod pending_reverify_tests {
         let env = Env::default();
         let contract_id = setup(&env);
         assert_eq!(
-            env.as_contract(&contract_id, || get_pending_reverify_page(&env, 0, MAX_PAGE_LIMIT + 1)),
+            env.as_contract(&contract_id, || get_pending_reverify_page(
+                &env,
+                0,
+                MAX_PAGE_LIMIT + 1
+            )),
             Err(ContractError::InvalidBatchSize)
         );
 
         register_flagged(&env, &contract_id, "alice", &Address::generate(&env));
         assert_eq!(
-            env.as_contract(&contract_id, || get_pending_reverify_page(&env, 0, u32::MAX)),
+            env.as_contract(&contract_id, || get_pending_reverify_page(
+                &env,
+                0,
+                u32::MAX
+            )),
             Err(ContractError::InvalidBatchSize)
         );
         env.as_contract(&contract_id, || {
@@ -3460,7 +3472,8 @@ mod storage_footprint_budget_tests {
     #[test]
     fn contributor_checklist_and_make_targets_are_documented() {
         assert!(
-            FOOTPRINT_DOC.contains("## Contributor checklist for adding instance and persistent keys"),
+            FOOTPRINT_DOC
+                .contains("## Contributor checklist for adding instance and persistent keys"),
             "docs/STORAGE_FOOTPRINT.md missing contributor checklist"
         );
         assert!(
@@ -3627,33 +3640,4 @@ mod storage_rent_playbook_tests {
             "rent playbook table is empty"
         );
     }
-}
-
-// ─── Role grant timelock (Issue #220) ────────────────────────────────────────
-
-/// Seconds a `set_role` grant waits before activation. 0 == instant grants.
-pub fn get_role_delay(env: &Env) -> u64 {
-    env.storage().instance().get(&ROLE_DELAY_KEY).unwrap_or(0)
-}
-
-pub fn set_role_delay(env: &Env, secs: u64) {
-    env.storage().instance().set(&ROLE_DELAY_KEY, &secs);
-}
-
-pub fn get_pending_role(env: &Env, address: &Address) -> Option<PendingRoleGrant> {
-    env.storage()
-        .instance()
-        .get(&(PENDING_ROLE_KEY, address.clone()))
-}
-
-pub fn set_pending_role(env: &Env, address: &Address, grant: &PendingRoleGrant) {
-    env.storage()
-        .instance()
-        .set(&(PENDING_ROLE_KEY, address.clone()), grant);
-}
-
-pub fn remove_pending_role(env: &Env, address: &Address) {
-    env.storage()
-        .instance()
-        .remove(&(PENDING_ROLE_KEY, address.clone()));
 }
