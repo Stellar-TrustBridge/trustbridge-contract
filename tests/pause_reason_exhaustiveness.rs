@@ -151,7 +151,7 @@ fn test_pause_entrypoint_accepts_all_documented_codes() {
             if TrustBridgeContract::is_paused(env.clone()) {
                 TrustBridgeContract::unpause(env.clone(), 4).unwrap();
             }
-            
+
             assert!(
                 TrustBridgeContract::pause(env.clone(), code).is_ok(),
                 "pause() rejected documented reason code {code}"
@@ -175,7 +175,7 @@ fn test_unpause_entrypoint_accepts_all_documented_codes() {
             if !TrustBridgeContract::is_paused(env.clone()) {
                 TrustBridgeContract::pause(env.clone(), 1).unwrap();
             }
-            
+
             assert!(
                 TrustBridgeContract::unpause(env.clone(), code).is_ok(),
                 "unpause() rejected documented reason code {code}"
@@ -210,7 +210,7 @@ fn test_documented_discriminants_match_enum_values() {
     // This test ensures the discriminant table in ABI.md stays correct.
     // When you change a PauseReason discriminant, this test fails until you
     // update the table.
-    
+
     assert_eq!(PauseReason::Maintenance as u32, 1);
     assert_eq!(PauseReason::SecurityIncident as u32, 2);
     assert_eq!(PauseReason::RegulatoryHold as u32, 3);
@@ -227,14 +227,14 @@ fn test_pause_reason_snapshot_in_storage_is_queryable() {
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
-        
+
         // Pause with SecurityIncident
         TrustBridgeContract::pause(env.clone(), 2).unwrap();
-        
+
         // The reason should be queryable (implementation-dependent, but the
         // test documents that pause reasons are stored)
         assert!(TrustBridgeContract::is_paused(env.clone()));
-        
+
         // Unpause with Unpause reason
         TrustBridgeContract::unpause(env.clone(), 4).unwrap();
         assert!(!TrustBridgeContract::is_paused(env.clone()));

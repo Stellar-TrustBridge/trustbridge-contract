@@ -1059,10 +1059,7 @@ fn test_proof_for_wrong_index_fails_verification() {
 
 // ── Mid-export reverify flag flips & Wave audit restart semantics ────────────
 
-fn page_to_leaves(
-    env: &Env,
-    records: &SVec<(String, ContributorRecord)>,
-) -> SVec<BytesN<32>> {
+fn page_to_leaves(env: &Env, records: &SVec<(String, ContributorRecord)>) -> SVec<BytesN<32>> {
     let mut leaves: SVec<BytesN<32>> = SVec::new(env);
     for (username, record) in records.iter() {
         leaves.push_back(leaf_hash(
@@ -1153,12 +1150,8 @@ fn test_mid_export_reverify_flag_flip_preserves_per_page_roots_and_cursor_contin
         .unwrap()
     });
     let page2_public = env.as_contract(&contract_id, || {
-        TrustBridgeContract::get_public_paginated(
-            env.clone(),
-            page1_public.next_cursor.clone(),
-            2,
-        )
-        .unwrap()
+        TrustBridgeContract::get_public_paginated(env.clone(), page1_public.next_cursor.clone(), 2)
+            .unwrap()
     });
     assert_eq!(page2_admin.records.len(), 2);
     assert!(!page2_admin.has_more);

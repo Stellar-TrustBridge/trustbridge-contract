@@ -61,7 +61,10 @@ fn test_digest_is_stable_across_repeated_calls_for_same_page() {
         (a.digest, b.digest)
     });
 
-    assert_eq!(digest_a, digest_b, "digest must be stable for identical page bytes");
+    assert_eq!(
+        digest_a, digest_b,
+        "digest must be stable for identical page bytes"
+    );
 }
 
 /// The digest must be identical across *separate contract instances* (and
@@ -191,5 +194,8 @@ fn test_digest_stable_per_page_under_pagination() {
     });
 
     assert_eq!(digest_page1_a, digest_page1_b);
-    assert!(cursor.is_some(), "expected more pages with 8 records and limit 3");
+    assert!(
+        cursor.is_some(),
+        "expected more pages with 8 records and limit 3"
+    );
 }

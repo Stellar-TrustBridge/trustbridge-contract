@@ -284,10 +284,7 @@ fn display_strings_match_snapshot() {
             ContractError::NoPendingAdminTransfer,
             "no pending admin transfer",
         ),
-        (
-            ContractError::AttestationRequired,
-            "attestation required",
-        ),
+        (ContractError::AttestationRequired, "attestation required"),
         (ContractError::NetworkMismatch, "network mismatch"),
         (
             ContractError::VerifierAllowlistFull,
@@ -301,17 +298,11 @@ fn display_strings_match_snapshot() {
             ContractError::VerifierExpiryInPast,
             "verifier expiry in past",
         ),
-        (
-            ContractError::NoPendingRoleGrant,
-            "no pending role grant",
-        ),
+        (ContractError::NoPendingRoleGrant, "no pending role grant"),
         (ContractError::RoleGrantNotReady, "role grant not ready"),
         (ContractError::ProvenanceMissing, "provenance missing"),
         (ContractError::ProvenanceMismatch, "provenance mismatch"),
-        (
-            ContractError::StagedWasmMismatch,
-            "staged wasm mismatch",
-        ),
+        (ContractError::StagedWasmMismatch, "staged wasm mismatch"),
         (
             ContractError::UpgradeProposalAlreadyPending,
             "upgrade proposal already pending",
@@ -344,10 +335,7 @@ fn display_strings_match_snapshot() {
         (ContractError::RotationNotReady, "rotation not ready"),
         (ContractError::InvalidCursor, "invalid cursor"),
         (ContractError::VerifyRateLimited, "verify rate limited"),
-        (
-            ContractError::DualControlRequired,
-            "dual control required",
-        ),
+        (ContractError::DualControlRequired, "dual control required"),
         (
             ContractError::BatchRemoveProposalPending,
             "batch remove proposal pending",
@@ -365,10 +353,7 @@ fn display_strings_match_snapshot() {
             ContractError::OracleProofNotAllowlisted,
             "oracle proof not allowlisted",
         ),
-        (
-            ContractError::OracleProofExpired,
-            "oracle proof expired",
-        ),
+        (ContractError::OracleProofExpired, "oracle proof expired"),
         (
             ContractError::OracleProofBadSignature,
             "oracle proof bad signature",
@@ -492,12 +477,8 @@ fn pending_reverify_pagination_happy_path_and_documented_codes_match_abi() {
         .unwrap();
     });
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::verify(
-            env.clone(),
-            admin.clone(),
-            SString::from_str(&env, "alice"),
-        )
-        .unwrap();
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
     });
     env.as_contract(&contract_id, || {
         TrustBridgeContract::register(
@@ -521,8 +502,7 @@ fn pending_reverify_pagination_happy_path_and_documented_codes_match_abi() {
         );
         let max_page = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100).unwrap();
         assert_eq!(max_page, default_page);
-        let past_end =
-            TrustBridgeContract::get_pending_reverify(env.clone(), u32::MAX, 1).unwrap();
+        let past_end = TrustBridgeContract::get_pending_reverify(env.clone(), u32::MAX, 1).unwrap();
         assert!(past_end.is_empty());
     });
 }

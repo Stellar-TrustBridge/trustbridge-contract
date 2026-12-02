@@ -157,13 +157,8 @@ fn test_zero_address_verification_actors_rejected_before_registry_writes() {
     let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::register(
-            env.clone(),
-            s(&env, "octocat"),
-            owner,
-            Vec::new(&env),
-        )
-        .unwrap();
+        TrustBridgeContract::register(env.clone(), s(&env, "octocat"), owner, Vec::new(&env))
+            .unwrap();
         assert_eq!(
             TrustBridgeContract::verify(env.clone(), zero_addr.clone(), s(&env, "octocat")),
             Err(ContractError::ZeroAddress)
@@ -191,21 +186,11 @@ fn test_zero_address_revoke_actor_rejected_without_clearing_verification() {
     let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::register(
-            env.clone(),
-            s(&env, "octocat"),
-            owner,
-            Vec::new(&env),
-        )
-        .unwrap();
+        TrustBridgeContract::register(env.clone(), s(&env, "octocat"), owner, Vec::new(&env))
+            .unwrap();
         TrustBridgeContract::verify(env.clone(), admin, s(&env, "octocat")).unwrap();
         assert_eq!(
-            TrustBridgeContract::revoke_verification(
-                env.clone(),
-                zero_addr,
-                s(&env, "octocat"),
-                1
-            ),
+            TrustBridgeContract::revoke_verification(env.clone(), zero_addr, s(&env, "octocat"), 1),
             Err(ContractError::ZeroAddress)
         );
         assert!(

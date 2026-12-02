@@ -265,7 +265,7 @@ fn test_verify_rate_limit_resets_on_new_ledger() {
         TrustBridgeContract::set_role(env.clone(), verifier.clone(), Role::Verifier).unwrap();
         // Set a low rate limit for testing
         TrustBridgeContract::set_verify_limit(env.clone(), 2).unwrap();
-        
+
         // Register test users
         for i in 1..=5 {
             let user = Address::generate(&env);
@@ -285,21 +285,22 @@ fn test_verify_rate_limit_resets_on_new_ledger() {
     env.as_contract(&contract_id, || {
         TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user1")).unwrap();
         TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user2")).unwrap();
-        
+
         // Third verify in same ledger should hit rate limit
         let result = TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user3"));
         assert_eq!(result, Err(ContractError::VerifyRateLimited));
     });
 
     // Move to next ledger
-    env.ledger().set_sequence_number(env.ledger().sequence() + 1);
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + 1);
 
     // Rate limit should reset - verifier can verify again
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user3")).unwrap();
         TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user4")).unwrap();
-        
+
         // Should hit limit again after 2 verifies in new ledger
         let result = TrustBridgeContract::verify(env.clone(), verifier.clone(), s(&env, "user5"));
         assert_eq!(result, Err(ContractError::VerifyRateLimited));
@@ -317,7 +318,7 @@ fn test_revoke_verification_rate_limit_resets_on_new_ledger() {
         TrustBridgeContract::set_role(env.clone(), revoker.clone(), Role::Revoker).unwrap();
         // Set a low rate limit for testing
         TrustBridgeContract::set_verify_limit(env.clone(), 2).unwrap();
-        
+
         // Register and verify test users
         for i in 1..=5 {
             let user = Address::generate(&env);
@@ -336,25 +337,40 @@ fn test_revoke_verification_rate_limit_resets_on_new_ledger() {
     // Revoker can revoke up to the limit (2) in current ledger
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user1"), 1).unwrap();
-        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user2"), 1).unwrap();
-        
+        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user1"), 1)
+            .unwrap();
+        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user2"), 1)
+            .unwrap();
+
         // Third revoke in same ledger should hit rate limit
-        let result = TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user3"), 1);
+        let result = TrustBridgeContract::revoke_verification(
+            env.clone(),
+            revoker.clone(),
+            s(&env, "user3"),
+            1,
+        );
         assert_eq!(result, Err(ContractError::VerifyRateLimited));
     });
 
     // Move to next ledger
-    env.ledger().set_sequence_number(env.ledger().sequence() + 1);
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + 1);
 
     // Rate limit should reset - revoker can revoke again
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user3"), 1).unwrap();
-        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user4"), 1).unwrap();
-        
+        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user3"), 1)
+            .unwrap();
+        TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user4"), 1)
+            .unwrap();
+
         // Should hit limit again after 2 revokes in new ledger
-        let result = TrustBridgeContract::revoke_verification(env.clone(), revoker.clone(), s(&env, "user5"), 1);
+        let result = TrustBridgeContract::revoke_verification(
+            env.clone(),
+            revoker.clone(),
+            s(&env, "user5"),
+            1,
+        );
         assert_eq!(result, Err(ContractError::VerifyRateLimited));
     });
 }
@@ -367,7 +383,7 @@ fn test_admin_bypass_verify_rate_limit() {
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::set_verify_limit(env.clone(), 1).unwrap();
-        
+
         // Register many test users
         for i in 1..=10 {
             let user = Address::generate(&env);
@@ -389,7 +405,7 @@ fn test_admin_bypass_verify_rate_limit() {
             let name = format!("user{}", i);
             TrustBridgeContract::verify(env.clone(), admin.clone(), s(&env, &name)).unwrap();
         }
-        
+
         // All 10 users should be verified despite limit of 1
         assert_eq!(TrustBridgeContract::get_verified_count(env.clone()), 10);
     });
@@ -406,7 +422,7 @@ fn test_batch_verify_rate_limit_resets_on_new_ledger() {
         TrustBridgeContract::set_role(env.clone(), verifier.clone(), Role::Verifier).unwrap();
         // Set limit to 3 (batch of 2 will fit, batch of 2 again will exceed)
         TrustBridgeContract::set_verify_limit(env.clone(), 3).unwrap();
-        
+
         // Register test users
         for i in 1..=6 {
             let user = Address::generate(&env);
@@ -428,7 +444,7 @@ fn test_batch_verify_rate_limit_resets_on_new_ledger() {
         batch.push_back(s(&env, "user1"));
         batch.push_back(s(&env, "user2"));
         TrustBridgeContract::batch_verify(env.clone(), verifier.clone(), batch).unwrap();
-        
+
         // Second batch of 2 would put us at 4 total, exceeding limit of 3
         let mut batch2 = Vec::new(&env);
         batch2.push_back(s(&env, "user3"));
@@ -438,7 +454,8 @@ fn test_batch_verify_rate_limit_resets_on_new_ledger() {
     });
 
     // Move to next ledger
-    env.ledger().set_sequence_number(env.ledger().sequence() + 1);
+    env.ledger()
+        .set_sequence_number(env.ledger().sequence() + 1);
 
     // Rate limit should reset - verifier can batch verify again
     env.mock_all_auths();
@@ -447,7 +464,7 @@ fn test_batch_verify_rate_limit_resets_on_new_ledger() {
         batch.push_back(s(&env, "user3"));
         batch.push_back(s(&env, "user4"));
         TrustBridgeContract::batch_verify(env.clone(), verifier.clone(), batch).unwrap();
-        
+
         assert_eq!(TrustBridgeContract::get_verified_count(env.clone()), 4);
     });
 }

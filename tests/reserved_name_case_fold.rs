@@ -88,11 +88,26 @@ fn test_is_reserved_query_is_case_insensitive() {
     env.as_contract(&contract_id, || {
         TrustBridgeContract::add_reserved(env.clone(), s(&env, "Admin")).unwrap();
 
-        assert!(TrustBridgeContract::is_reserved(env.clone(), s(&env, "admin")));
-        assert!(TrustBridgeContract::is_reserved(env.clone(), s(&env, "ADMIN")));
-        assert!(TrustBridgeContract::is_reserved(env.clone(), s(&env, "Admin")));
-        assert!(TrustBridgeContract::is_reserved(env.clone(), s(&env, "aDmIn")));
-        assert!(!TrustBridgeContract::is_reserved(env.clone(), s(&env, "admin2")));
+        assert!(TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "admin")
+        ));
+        assert!(TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "ADMIN")
+        ));
+        assert!(TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "Admin")
+        ));
+        assert!(TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "aDmIn")
+        ));
+        assert!(!TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "admin2")
+        ));
     });
 }
 
@@ -148,7 +163,10 @@ fn test_remove_reserved_by_case_variant_then_register_succeeds() {
         TrustBridgeContract::add_reserved(env.clone(), s(&env, "Team")).unwrap();
         TrustBridgeContract::remove_reserved(env.clone(), s(&env, "team")).unwrap();
 
-        assert!(!TrustBridgeContract::is_reserved(env.clone(), s(&env, "TEAM")));
+        assert!(!TrustBridgeContract::is_reserved(
+            env.clone(),
+            s(&env, "TEAM")
+        ));
 
         TrustBridgeContract::register(env.clone(), s(&env, "Team"), bob.clone(), Vec::new(&env))
             .unwrap();
