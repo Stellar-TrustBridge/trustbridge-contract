@@ -142,7 +142,6 @@ fn test_remove_by_case_variant_removes_the_canonical_record() {
     });
 }
 
-
 // ── Issue #849: username length/charset register-path boundaries ────────────
 
 #[test]
@@ -186,7 +185,15 @@ fn test_register_rejects_overlong_username_before_auth_or_write() {
 
 #[test]
 fn test_register_rejects_non_ascii_and_malformed_charset_usernames() {
-    for bad in ["", "café", "-alice", "alice-", "ali--ce", "ali.ce", "alice bob"] {
+    for bad in [
+        "",
+        "café",
+        "-alice",
+        "alice-",
+        "ali--ce",
+        "ali.ce",
+        "alice bob",
+    ] {
         let (env, _admin, contract_id) = setup();
         let alice = Address::generate(&env);
         env.as_contract(&contract_id, || {
@@ -203,6 +210,7 @@ fn test_register_rejects_non_ascii_and_malformed_charset_usernames() {
             assert_eq!(TrustBridgeContract::get_stats(env.clone()).total, 0);
         });
     }
+}
 
 // ── Locale-specific mapping tests (Issue #766) ──────────────────────────────
 

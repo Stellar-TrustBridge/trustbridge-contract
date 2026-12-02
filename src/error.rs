@@ -86,9 +86,6 @@ use soroban_sdk::contracterror;
 /// | 27 | `AdminTransferDelayActive` | `accept_admin` |
 /// | 28 | `NoPendingAdminTransfer` | `accept_admin`, `cancel_admin_transfer` |
 /// | 29 | `AttestationRequired` | `upgrade` |
-/// | 30 | `NetworkMismatch` | any gated call on state restored to a different network |
-/// | 30 | `NetworkMismatch` | `initialize`, `require_initialized` (Issue #231 / #401) |
-
 /// | 30 | `NetworkMismatch` | `initialize`, `require_initialized` (incl. `get_pending_reverify`; Issue #231 / #401) |
 /// | 31 | `VerifierAllowlistFull` | `add_verifier` |
 /// | 32 | `VerifierNotAllowlisted` | `remove_verifier` |
@@ -463,12 +460,6 @@ impl ContractError {
             ContractError::UpgradeProposalAlreadyPending => ErrorCategory::Fatal,
             ContractError::NoUpgradeProposalPending => ErrorCategory::Fatal,
             ContractError::UpgradeProposalAlreadyApproved => ErrorCategory::Fatal,
-            ContractError::VerifierAllowlistFull => ErrorCategory::Fatal,
-            ContractError::VerifierNotAllowlisted => ErrorCategory::Fatal,
-            ContractError::VerifierExpiryInPast => ErrorCategory::Fatal,
-            // Fatal, not Retry: the executing network does not change between
-            // attempts. Someone has to re-deploy or re-tag the instance.
-            ContractError::NetworkMismatch => ErrorCategory::Fatal,
             ContractError::ThresholdExceedsSignerCap => ErrorCategory::Fatal,
             ContractError::FallbackListFull => ErrorCategory::Fatal,
             ContractError::UsernameTaken => ErrorCategory::Fatal,

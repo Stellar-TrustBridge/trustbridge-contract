@@ -1127,6 +1127,8 @@ fn test_homoglyph_cannot_clear_or_match_pending_reverify_flag() {
         TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100).unwrap()
     });
     assert_eq!(page, Vec::from_array(&env, [s(&env, "alice")]));
+}
+
 // § Locale-Specific Mapping & Unicode Case-Fold Impersonation Vectors (Issue #766)
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1146,9 +1148,19 @@ fn test_homoglyph_corpus_locale_specific_casing_rejected() {
 
     let corpus = [
         // Turkish/Azeri dotted capital I (U+0130) -> looks like ASCII I with dot
-        ("Turkish dotted capital I", '\u{0130}', "U+0130", "al\u{0130}ce"),
+        (
+            "Turkish dotted capital I",
+            '\u{0130}',
+            "U+0130",
+            "al\u{0130}ce",
+        ),
         // Turkish/Azeri dotless small i (U+0131) -> looks like ASCII i without dot
-        ("Turkish dotless small i", '\u{0131}', "U+0131", "al\u{0131}ce"),
+        (
+            "Turkish dotless small i",
+            '\u{0131}',
+            "U+0131",
+            "al\u{0131}ce",
+        ),
         // Latin small letter dotless j (U+0237) -> looks like ASCII j without dot
         ("Latin dotless small j", '\u{0237}', "U+0237", "\u{0237}ane"),
         // German small eszett (U+00DF) -> uppercase is SS
@@ -1158,9 +1170,19 @@ fn test_homoglyph_corpus_locale_specific_casing_rejected() {
         // Greek capital sigma (U+03A3)
         ("Greek capital sigma", '\u{03A3}', "U+03A3", "\u{03A3}mith"),
         // Greek small final sigma (U+03C2)
-        ("Greek small final sigma", '\u{03C2}', "U+03C2", "chri\u{03C2}"),
+        (
+            "Greek small final sigma",
+            '\u{03C2}',
+            "U+03C2",
+            "chri\u{03C2}",
+        ),
         // Greek small medial sigma (U+03C3)
-        ("Greek small medial sigma", '\u{03C3}', "U+03C3", "\u{03C3}mith"),
+        (
+            "Greek small medial sigma",
+            '\u{03C3}',
+            "U+03C3",
+            "\u{03C3}mith",
+        ),
         // Kelvin sign (U+212A) -> looks like ASCII 'K'
         ("Kelvin sign", '\u{212A}', "U+212A", "\u{212A}ate"),
         // Angstrom sign (U+212B) -> looks like 'Å'
@@ -1168,15 +1190,50 @@ fn test_homoglyph_corpus_locale_specific_casing_rejected() {
         // Micro sign (U+00B5) -> looks like 'µ'
         ("Micro sign", '\u{00B5}', "U+00B5", "\u{00B5}ser"),
         // Latin small letter long s (U+017F) -> looks like 'f' or 's'
-        ("Latin small letter long s", '\u{017F}', "U+017F", "alif\u{017F}e"),
+        (
+            "Latin small letter long s",
+            '\u{017F}',
+            "U+017F",
+            "alif\u{017F}e",
+        ),
         // Ligatures
-        ("Latin small ligature ae", '\u{00E6}', "U+00E6", "d\u{00E6}mon"),
-        ("Latin small ligature oe", '\u{0153}', "U+0153", "ph\u{0153}nix"),
-        ("Latin small ligature fi", '\u{FB01}', "U+FB01", "\u{FB01}le"),
-        ("Latin small ligature fl", '\u{FB02}', "U+FB02", "\u{FB02}ag"),
+        (
+            "Latin small ligature ae",
+            '\u{00E6}',
+            "U+00E6",
+            "d\u{00E6}mon",
+        ),
+        (
+            "Latin small ligature oe",
+            '\u{0153}',
+            "U+0153",
+            "ph\u{0153}nix",
+        ),
+        (
+            "Latin small ligature fi",
+            '\u{FB01}',
+            "U+FB01",
+            "\u{FB01}le",
+        ),
+        (
+            "Latin small ligature fl",
+            '\u{FB02}',
+            "U+FB02",
+            "\u{FB02}ag",
+        ),
         // Ogonek variants
-        ("Latin capital I with ogonek", '\u{012E}', "U+012E", "\u{012E}an"),
-        ("Latin small i with ogonek", '\u{012F}', "U+012F", "\u{012F}an"),
+        (
+            "Latin capital I with ogonek",
+            '\u{012E}',
+            "U+012E",
+            "\u{012E}an",
+        ),
+        (
+            "Latin small i with ogonek",
+            '\u{012F}',
+            "U+012F",
+            "\u{012F}an",
+        ),
     ];
 
     for (desc, _char, codepoint, username) in corpus {

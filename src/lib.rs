@@ -71,8 +71,8 @@ pub use storage::{
     ChallengeRecord, ContributorRecord, ExportAttestation, ExportPage, HealthProbes,
     HealthSnapshot, PauseReason, PendingBatchRemove, PendingRoleGrant, PendingRotation,
     RecordProof, RepairReport, Role, RoleHolder, Stats, VerificationConfig, VerifierAllowEntry,
-    WasmAttestation, WasmProvenance, MAX_AUDIT_LOG_ENTRIES, MAX_FALLBACK_ADDRESSES, MAX_VERIFIERS,
-    LAST_UPG_KEY,
+    WasmAttestation, WasmProvenance, LAST_UPG_KEY, MAX_AUDIT_LOG_ENTRIES, MAX_FALLBACK_ADDRESSES,
+    MAX_VERIFIERS,
 };
 pub use version::Version;
 
@@ -83,36 +83,19 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, String, Symbol, 
 use crate::storage::{
     add_to_index, add_verifier as storage_add_verifier, build_record_proof,
     bump_ever_verified_count, charge_verify_rate, clear_pending_reverify, get_admin,
-    get_audit_logs, get_audit_stats, get_challenge, get_cooldown as storage_get_cooldown,
-    get_count, get_emergency_pause, get_emergency_pause_ts,
-    get_ever_verified_count as storage_get_ever_verified_count,
-    get_guardian as storage_get_guardian, get_index,
-    get_last_event_ledger as storage_get_last_event_ledger, get_last_upgrade,
-    get_network_id as storage_get_network_id,
-    get_pending_reverify as storage_get_pending_reverify,
     get_audit_config as storage_get_audit_config, get_audit_logs, get_audit_stats, get_challenge,
     get_cooldown as storage_get_cooldown, get_count, get_emergency_pause, get_emergency_pause_ts,
     get_ever_verified_count as storage_get_ever_verified_count,
     get_guardian as storage_get_guardian, get_index,
     get_last_event_ledger as storage_get_last_event_ledger, get_last_upgrade,
-    get_network_id as storage_get_network_id, get_pending_reverify,
-    get_pending_role as storage_get_pending_role,
+    get_network_id as storage_get_network_id, get_pending_reverify as storage_get_pending_reverify,
+    get_pending_reverify, get_pending_role as storage_get_pending_role,
     get_pending_rotation as storage_get_pending_rotation, get_record,
     get_registered_paginated_internal, get_role as storage_get_role,
     get_role_delay as storage_get_role_delay,
     get_role_holder_count as storage_get_role_holder_count, get_role_holders_internal,
     get_rotation_delay as storage_get_rotation_delay, get_stats as read_stats,
     get_verification_config, get_verified_count as storage_get_verified_count,
-    get_verifier_allowlist, get_verify_limit as storage_get_verify_limit,
-    get_version as storage_get_version, get_wasm_attestation, get_wasm_provenance, has_challenge,
-    has_pending_rotation, has_record, is_active_verifier as storage_is_active_verifier,
-    is_admin_caller, is_attestation_required, is_guardian, is_in_cooldown,
-    is_paused as storage_is_paused, prune_expired_verifiers, push_audit_entry, remove_challenge,
-    remove_from_index, remove_guardian as storage_remove_guardian, remove_pending_role,
-    remove_pending_rotation, remove_record, remove_role as storage_remove_role,
-    remove_verifier as storage_remove_verifier, remove_wasm_attestation, require_initialized,
-    require_not_paused, run_migration_steps,
-    set_attestation_required as storage_set_attestation_required, set_challenge,
     get_verifier_allowlist, get_verify_limit, get_version as storage_get_version,
     get_wasm_attestation, get_wasm_provenance, has_challenge, has_pending_rotation, has_record,
     is_active_verifier as storage_is_active_verifier, is_admin_caller, is_attestation_required,
@@ -127,12 +110,9 @@ use crate::storage::{
     set_last_upgrade, set_network_id, set_paused as set_paused_state, set_pending_reverify,
     set_pending_role, set_pending_rotation, set_record, set_role as storage_set_role,
     set_role_delay as storage_set_role_delay, set_rotation_delay as storage_set_rotation_delay,
-    set_verified_count, set_verify_limit as storage_set_verify_limit, set_version,
-    set_wasm_attestation, set_wasm_provenance, verifier_allowlist_active, verifier_slots_remaining,
     set_verified_count, set_verify_limit, set_version, set_wasm_attestation, set_wasm_provenance,
     verifier_allowlist_active, verifier_slots_remaining,
     PendingRoleGrant as PendingRoleGrantRecord, ADMIN_KEY, DEFAULT_CHALLENGE_DELAY_SECS,
-    MAX_FALLBACK_ADDRESSES,
 };
 
 use crate::utils::{
@@ -1237,36 +1217,6 @@ impl TrustBridgeContract {
 
     // ── Attestation-required config (Issue #198) ─────────────────────────────
 
-    /// Configures whether WASM attestation is required before an upgrade. Admin-only.
-    ///
-    /// When `required` is `true`, `upgrade` fails with
-    /// [`ContractError::AttestationRequired`] if no valid, matching attestation
-    /// is present. When `required` is `false` (default), unattested upgrades
-    /// succeed and provenance notes `attested: false`.
-    ///
-    /// Honors the instance's recorded network id via [`require_initialized`] and
-    /// [`storage_set_attestation_required`] so cross-network attestation control
-    /// fails closed with [`ContractError::NetworkMismatch`]. Intentionally works
-    /// while paused so operators can tighten upgrade safety during an incident.
-    ///
-    /// # Auth
-    ///
-    /// Requires auth from the contract admin.
-    ///
-    /// # Errors
-    ///
-    /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
-    /// - [`ContractError::NetworkMismatch`] if the recorded network id differs
-    ///   from the executing network.
-    /// - [`ContractError::NotAuthorized`] if the caller is not the contract admin.
-    pub fn set_attestation_required(env: Env, required: bool) -> Result<(), ContractError> {
-        require_initialized(&env)?;
-        let admin = get_admin(&env)?;
-        admin.require_auth();
-        storage_set_attestation_required(&env, required)?;
-        Ok(())
-    }
-
     /// Returns whether WASM attestation is required before an upgrade.
     ///
     /// Read-only; no auth required. Defaults to `false` on instances that have
@@ -1404,7 +1354,7 @@ impl TrustBridgeContract {
             return Err(ContractError::NotAuthorized);
         }
 
-        crate::storage::set_attestation_required(&env, required);
+        crate::storage::set_attestation_required(&env, required)?;
         Ok(())
     }
 
@@ -3505,12 +3455,7 @@ impl TrustBridgeContract {
         let admin = get_admin(&env)?;
         admin.require_auth();
 
-        let opaque_cursor = if cursor == 0 {
-            None
-        } else {
-            Some(crate::storage::encode_cursor(&env, cursor))
-        };
-        let page = get_registered_paginated_internal(&env, opaque_cursor, limit)?;
+        let page = get_registered_paginated_internal(&env, cursor, limit)?;
         let digest = crate::storage::build_export_digest(&env, &page);
         let version = storage_get_version(&env).unwrap_or_else(|| CONTRACT_VERSION.to_tuple());
         let ledger = env.ledger().sequence();
@@ -4022,25 +3967,6 @@ impl TrustBridgeContract {
         .publish(&env);
 
         Ok(())
-    }
-
-    /// Returns whether `github_username` has a pending re-verification flag (Issue #208).
-    ///
-    /// Set automatically when a verified user re-registers to a different
-    /// Stellar address, completes an address rotation, or renames; cleared on
-    /// `verify`, `batch_verify`, or `remove`. Works while paused.
-    ///
-    /// # Errors
-    ///
-    /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
-    /// - [`ContractError::NetworkMismatch`] if the recorded network id differs
-    ///   from the executing network.
-    pub fn get_pending_reverify(
-        env: Env,
-        github_username: String,
-    ) -> Result<bool, ContractError> {
-        require_initialized(&env)?;
-        Ok(storage_get_pending_reverify(&env, &github_username))
     }
 
     /// Returns a page of usernames that have a pending re-verification flag (Issue #208).
@@ -4603,20 +4529,6 @@ impl TrustBridgeContract {
         })
     }
 
-    /// Alias of [`Self::get_health`] for post-initialize smoke checks and
-    /// contributor onboarding scripts.
-    ///
-    /// Returns the same packed [`HealthSnapshot`] (paused state, schema version,
-    /// totals, upgrade cooldown, and live attestation presence). Read-only, no
-    /// auth required, and intentionally works while paused.
-    ///
-    /// # Errors
-    ///
-    /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
-    /// - [`ContractError::NetworkMismatch`] if the recorded network id differs
-    ///   from the executing network.
-    pub fn get_health_probes(env: Env) -> Result<HealthSnapshot, ContractError> {
-        Self::get_health(env)
     /// Returns the pre-Wave operator probes: pause flag, admin presence, and
     /// index generation (Issue #668).
     ///
@@ -13192,8 +13104,6 @@ mod test {
                 Vec::new(&env),
             )
             .unwrap();
-            let attestation = TrustBridgeContract::export_attestation(env.clone(), 0, 10).unwrap();
-            let page = TrustBridgeContract::get_registered_paginated(env.clone(), None, 10).unwrap();
             let attestation =
                 TrustBridgeContract::export_attestation(env.clone(), None, 10).unwrap();
             let page =
