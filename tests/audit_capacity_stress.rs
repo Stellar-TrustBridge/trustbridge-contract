@@ -126,10 +126,7 @@ fn test_audit_ring_eviction_is_fifo() {
 
         // First 10 entries should have been evicted
         let first_ts_after = logs_after.get(0).unwrap().timestamp;
-        let last_ts_after = logs_after
-            .get(MAX_AUDIT_LOG_ENTRIES - 1)
-            .unwrap()
-            .timestamp;
+        let last_ts_after = logs_after.get(MAX_AUDIT_LOG_ENTRIES - 1).unwrap().timestamp;
 
         assert!(
             first_ts_after > first_ts_before,
@@ -166,7 +163,7 @@ fn test_audit_stats_remain_monotonic_across_eviction() {
         }
 
         let stats = TrustBridgeContract::get_audit_stats(env.clone());
-        
+
         // Stats counters must equal total events, not ring size
         assert_eq!(
             stats.total_events,
@@ -208,7 +205,7 @@ fn test_audit_ring_sequence_stability_under_saturation() {
         }
 
         let logs_snapshot1 = TrustBridgeContract::get_audit_logs(env.clone());
-        
+
         // Add more entries
         for i in 0..5u32 {
             let name = format!("extra{i}");
@@ -282,7 +279,7 @@ fn test_audit_ring_handles_mixed_event_types_at_capacity() {
         for i in 0..MAX_AUDIT_LOG_ENTRIES {
             let name = format!("user{i}");
             let addr = Address::generate(&env);
-            
+
             TrustBridgeContract::register(
                 env.clone(),
                 s(&env, &name),
@@ -290,7 +287,7 @@ fn test_audit_ring_handles_mixed_event_types_at_capacity() {
                 Vec::new(&env),
             )
             .unwrap();
-            
+
             if i % 3 == 0 {
                 TrustBridgeContract::verify(env.clone(), admin.clone(), s(&env, &name)).unwrap();
             }
@@ -303,15 +300,18 @@ fn test_audit_ring_handles_mixed_event_types_at_capacity() {
         let stats = TrustBridgeContract::get_audit_stats(env.clone());
 
         assert_eq!(logs.len(), MAX_AUDIT_LOG_ENTRIES);
-        
+
         // Counters must reflect the full mix
         assert!(
             stats.registrations > 0,
             "registrations counter must be non-zero"
         );
-        assert!(stats.verifications > 0, "verifications counter must be non-zero");
+        assert!(
+            stats.verifications > 0,
+            "verifications counter must be non-zero"
+        );
         assert!(stats.removals > 0, "removals counter must be non-zero");
-        
+
         // Total must be greater than any single counter
         assert!(
             stats.total_events >= stats.registrations + stats.verifications + stats.removals,
@@ -370,7 +370,7 @@ fn test_audit_paging_near_capacity_does_not_duplicate_or_skip() {
         }
 
         let logs = TrustBridgeContract::get_audit_logs(env.clone());
-        
+
         // Check no duplicate timestamps (simple proxy for no duplicate entries)
         let mut timestamps = Vec::new(&env);
         for entry in logs.iter() {
@@ -407,14 +407,14 @@ fn test_wave_attack_scenario_sustained_saturation() {
 
         // Ring stays at capacity, doesn't panic
         assert_eq!(logs.len(), MAX_AUDIT_LOG_ENTRIES);
-        
+
         // Stats reflect full attack volume
         assert_eq!(
             stats.registrations,
             MAX_AUDIT_LOG_ENTRIES * 2,
             "Stats must count all events, even when ring is saturated"
         );
-        
+
         // Logs are still in order
         for i in 1..logs.len() {
             assert!(

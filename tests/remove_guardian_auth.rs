@@ -50,7 +50,10 @@ fn test_admin_can_remove_guardian() {
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
-        assert_eq!(TrustBridgeContract::get_guardian(env.clone()), Some(guardian));
+        assert_eq!(
+            TrustBridgeContract::get_guardian(env.clone()),
+            Some(guardian)
+        );
 
         TrustBridgeContract::remove_guardian(env.clone()).unwrap();
         assert_eq!(TrustBridgeContract::get_guardian(env.clone()), None);

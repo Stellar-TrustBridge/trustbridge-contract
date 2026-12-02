@@ -63,7 +63,9 @@ pub fn set_oracle_allowlist(env: &Env, admin: &Address, pubkeys: Vec<BytesN<32>>
     admin.require_auth();
     let previous_count = get_oracle_allowlist(env).len();
     let new_count = pubkeys.len();
-    env.storage().instance().set(&ORACLE_ALLOWLIST_KEY, &pubkeys);
+    env.storage()
+        .instance()
+        .set(&ORACLE_ALLOWLIST_KEY, &pubkeys);
     crate::events::OracleAllowlistRotatedEvent {
         admin: admin.clone(),
         previous_count,
@@ -533,8 +535,8 @@ mod tests {
             let mut high_s = VALID_SIG;
             // S == the Ed25519 group order is noncanonical (canonical is S < L).
             high_s[32..].copy_from_slice(&[
-                0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde,
-                0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+                0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9,
+                0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
             ]);
             let proof = OracleProof {
                 oracle_pubkey: BytesN::from_array(&env, &ORACLE_PUBKEY),

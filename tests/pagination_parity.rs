@@ -717,8 +717,7 @@ fn test_parity_merkle_root_identical_same_window() {
     env.as_contract(&contract_id, || {
         let admin_page1 =
             TrustBridgeContract::get_registered_paginated(env.clone(), None, 2).unwrap();
-        let public_page1 =
-            TrustBridgeContract::get_public_paginated(env.clone(), None, 2).unwrap();
+        let public_page1 = TrustBridgeContract::get_public_paginated(env.clone(), None, 2).unwrap();
         assert_eq!(admin_page1.merkle_root, public_page1.merkle_root);
         assert_eq!(admin_page1.next_cursor, public_page1.next_cursor);
 
@@ -824,7 +823,11 @@ impl Xorshift32 {
 
 /// Walk one API end-to-end with randomized per-call limits, returning the
 /// full ordered list of usernames collected across all pages.
-fn walk_registered_paginated(env: &Env, contract_id: &Address, rng: &mut Xorshift32) -> Vec<String> {
+fn walk_registered_paginated(
+    env: &Env,
+    contract_id: &Address,
+    rng: &mut Xorshift32,
+) -> Vec<String> {
     let mut all = Vec::new(env);
     let mut cursor = None;
     loop {
@@ -887,7 +890,6 @@ fn flag_verified_user(env: &Env, admin: &Address, contract_id: &Address, usernam
     register();
 }
 
-
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Flagging a verified user with a different Stellar address must not remove
@@ -913,13 +915,18 @@ fn test_parity_pending_reverify_flagged_users_stay_in_all_walks() {
     let public_page = env.as_contract(&contract_id, || {
         TrustBridgeContract::get_public_paginated(env.clone(), None, 10).unwrap()
     });
-    let total = env.as_contract(&contract_id, || TrustBridgeContract::get_stats(env.clone()).total);
+    let total = env.as_contract(&contract_id, || {
+        TrustBridgeContract::get_stats(env.clone()).total
+    });
     assert_eq!(page.len(), 1);
     assert_eq!(admin_page.records.len(), 1);
     assert_eq!(public_page.records.len(), 1);
     assert_eq!(admin_page.records.len(), public_page.records.len());
     for i in 0..admin_page.records.len() {
-        assert_eq!(admin_page.records.get(i).unwrap().0, public_page.records.get(i).unwrap().0);
+        assert_eq!(
+            admin_page.records.get(i).unwrap().0,
+            public_page.records.get(i).unwrap().0
+        );
     }
     assert_eq!(page.get(0).unwrap().0, s(&env, "alice"));
     assert!(!admin_page.has_more);
@@ -948,7 +955,10 @@ fn test_parity_pending_reverify_over_limit_does_not_disturb_walks() {
     });
     assert_eq!(admin_page.records.len(), public_page.records.len());
     for i in 0..admin_page.records.len() {
-        assert_eq!(admin_page.records.get(i).unwrap().0, public_page.records.get(i).unwrap().0);
+        assert_eq!(
+            admin_page.records.get(i).unwrap().0,
+            public_page.records.get(i).unwrap().0
+        );
     }
     assert_eq!(admin_page.records.len(), 1);
 }
@@ -961,17 +971,23 @@ fn test_parity_pending_reverify_past_end_offset_is_empty_for_all_apis() {
     env.mock_all_auths();
     flag_verified_user(&env, &admin, &contract_id, "alice");
     env.as_contract(&contract_id, || {
-        assert!(TrustBridgeContract::get_pending_reverify(env.clone(), u32::MAX, 10)
-            .unwrap()
-            .is_empty());
-        assert!(TrustBridgeContract::get_registered_page(env.clone(), u32::MAX, 10)
-            .unwrap()
-            .is_empty());
-        assert!(TrustBridgeContract::get_public_paginated(env.clone(), None, 10)
-            .unwrap()
-            .records
-            .len()
-            == 1);
+        assert!(
+            TrustBridgeContract::get_pending_reverify(env.clone(), u32::MAX, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            TrustBridgeContract::get_registered_page(env.clone(), u32::MAX, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            TrustBridgeContract::get_public_paginated(env.clone(), None, 10)
+                .unwrap()
+                .records
+                .len()
+                == 1
+        );
     });
 }
 

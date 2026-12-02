@@ -680,7 +680,8 @@ mod tests {
             "current=1.1.0 target=2.0.0 migration_required=true breaking_changes=true data_migration_required=true"
         );
 
-        let downgrade = CompatibilityInfo::for_upgrade(Version::new(2, 0, 0), Version::new(1, 0, 0));
+        let downgrade =
+            CompatibilityInfo::for_upgrade(Version::new(2, 0, 0), Version::new(1, 0, 0));
         assert_eq!(
             alloc::format!("{downgrade}"),
             "current=2.0.0 target=1.0.0 migration_required=false breaking_changes=true data_migration_required=true"

@@ -210,7 +210,9 @@ fn test_challenge_expiry_exact_timestamp_boundary() {
     env.as_contract(&contract_id, || {
         assert_eq!(
             TrustBridgeContract::complete_challenge(
-                env.clone(), admin.clone(), username(&env, "boundary")
+                env.clone(),
+                admin.clone(),
+                username(&env, "boundary")
             ),
             Err(ContractError::ChallengeNotResolvable)
         );
@@ -222,8 +224,12 @@ fn test_challenge_expiry_exact_timestamp_boundary() {
     env.ledger().set_timestamp(resolve_after);
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::complete_challenge(env.clone(), admin.clone(), username(&env, "boundary"))
-            .unwrap();
+        TrustBridgeContract::complete_challenge(
+            env.clone(),
+            admin.clone(),
+            username(&env, "boundary"),
+        )
+        .unwrap();
         assert!(
             TrustBridgeContract::get_address(env.clone(), username(&env, "boundary")).is_none()
         );
@@ -242,7 +248,9 @@ fn test_challenge_exact_expiry_still_respects_pause() {
     });
     env.ledger().set_timestamp(resolve_after);
     env.mock_all_auths();
-    env.as_contract(&contract_id, || TrustBridgeContract::pause(env.clone(), 1).unwrap());
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::pause(env.clone(), 1).unwrap()
+    });
     env.as_contract(&contract_id, || {
         assert_eq!(
             TrustBridgeContract::complete_challenge(
@@ -728,12 +736,8 @@ fn test_new_challenge_on_re_registered_username_is_independent() {
     let started2 = env.ledger().timestamp();
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::start_challenge(
-            env.clone(),
-            admin.clone(),
-            username(&env, "octocat"),
-        )
-        .unwrap();
+        TrustBridgeContract::start_challenge(env.clone(), admin.clone(), username(&env, "octocat"))
+            .unwrap();
     });
 
     // This new challenge has its own lifecycle, independent of the previous one

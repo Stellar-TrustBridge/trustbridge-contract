@@ -117,7 +117,9 @@ fn test_instance_storage_growth_budget_headroom() {
 
 // ── Failure paths: Budget Validation & Edge Cases ───────────────────────────
 
-fn parse_budget_rows(doc: &str) -> Result<std::vec::Vec<(std::string::String, u32)>, std::string::String> {
+fn parse_budget_rows(
+    doc: &str,
+) -> Result<std::vec::Vec<(std::string::String, u32)>, std::string::String> {
     let start = doc
         .find(BEGIN_MARKER)
         .ok_or("missing footprint-budget:begin marker")?;
@@ -159,9 +161,9 @@ fn check_budget_limits(
     for (key, bytes) in measured {
         match budgets.iter().find(|(k, _)| k == key) {
             None => errors.push(format!("`{key}` measured at {bytes} B has no budget row")),
-            Some((_, max)) if bytes > max => {
-                errors.push(format!("`{key}` measured at {bytes} B exceeds budget {max} B"))
-            }
+            Some((_, max)) if bytes > max => errors.push(format!(
+                "`{key}` measured at {bytes} B exceeds budget {max} B"
+            )),
             Some(_) => {}
         }
     }
@@ -202,7 +204,10 @@ fn test_failure_path_unbudgeted_key_rejected() {
 /// Failure path 3: Stale budget row not measured is rejected.
 #[test]
 fn test_failure_path_stale_budget_row_rejected() {
-    let budgets = std::vec![("reg".to_string(), 256), ("deprecated_key".to_string(), 100)];
+    let budgets = std::vec![
+        ("reg".to_string(), 256),
+        ("deprecated_key".to_string(), 100)
+    ];
     let err = check_budget_limits(&[("reg", 220)], &budgets).unwrap_err();
     assert!(
         err.contains("budget row `deprecated_key` is not measured by this test"),
@@ -230,7 +235,12 @@ fn test_failure_path_malformed_budget_table_errors() {
     assert_eq!(err, "footprint-budget table is empty");
 
     // Non-numeric byte value
-    let err = parse_budget_rows(format!("{BEGIN_MARKER}\n| `reg` | invalid_number |\n{END_MARKER}").as_str())
-        .unwrap_err();
-    assert!(err.contains("is not a byte count"), "Expected non-numeric error, got: {err}");
+    let err = parse_budget_rows(
+        format!("{BEGIN_MARKER}\n| `reg` | invalid_number |\n{END_MARKER}").as_str(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("is not a byte count"),
+        "Expected non-numeric error, got: {err}"
+    );
 }
