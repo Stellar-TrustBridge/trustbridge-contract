@@ -273,7 +273,7 @@ mod tests {
         let env = Env::default();
         let hash = make_hash(&env, 0x77);
         with_contract(&env, || {
-            crate::storage::set_attestation_required(&env, true);
+            crate::storage::set_attestation_required(&env, true).unwrap();
             assert_eq!(
                 require_staged_wasm_consistent(&env, &hash),
                 Err(ContractError::AttestationRequired)
@@ -287,7 +287,7 @@ mod tests {
         let env = Env::default();
         let hash = make_hash(&env, 0x78);
         with_contract(&env, || {
-            crate::storage::set_attestation_required(&env, false);
+            crate::storage::set_attestation_required(&env, false).unwrap();
             assert!(require_staged_wasm_consistent(&env, &hash).is_ok());
         });
     }

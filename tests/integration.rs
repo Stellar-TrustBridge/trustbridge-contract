@@ -256,7 +256,7 @@ fn test_integration_bot_status_read() {
 
 #[test]
 fn test_verify_rate_limit_resets_on_new_ledger() {
-    let (env, admin, user1, _user2, contract_id) = setup_test_env();
+    let (env, _admin, _user1, _user2, contract_id) = setup_test_env();
     let verifier = Address::generate(&env);
 
     // Set up: Create a verifier role and register users
@@ -413,7 +413,7 @@ fn test_admin_bypass_verify_rate_limit() {
 
 #[test]
 fn test_batch_verify_rate_limit_resets_on_new_ledger() {
-    let (env, admin, _user1, _user2, contract_id) = setup_test_env();
+    let (env, _admin, _user1, _user2, contract_id) = setup_test_env();
     let verifier = Address::generate(&env);
 
     // Set up: Create verifier role

@@ -770,17 +770,17 @@ fn test_parity_merkle_root_identical_after_removal() {
 // § Coverage Summary
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Meta-test: confirm parity test coverage is complete.
-///
-/// Scenarios covered for all 3 APIs:
-/// - Empty registry
-/// - Single record
-/// - Middle removal (Issue #52)
-/// - Last page detection (Issue #143)
-/// - Multi-page consistency
-/// - Authorization differences
-/// - Pause behavior (Issue #294)
-/// - Return type differences
+// Meta-test: confirm parity test coverage is complete.
+//
+// Scenarios covered for all 3 APIs:
+// - Empty registry
+// - Single record
+// - Middle removal (Issue #52)
+// - Last page detection (Issue #143)
+// - Multi-page consistency
+// - Authorization differences
+// - Pause behavior (Issue #294)
+// - Return type differences
 // ═══════════════════════════════════════════════════════════════════════════
 // § Randomized Cursor Walk Soak (fuzz-like)
 // ═══════════════════════════════════════════════════════════════════════════
