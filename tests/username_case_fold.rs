@@ -295,6 +295,7 @@ fn test_turkish_locale_dotless_and_dotted_i_rejected_and_do_not_collide() {
 /// In Unicode full case folding:
 /// - German 'ß' (U+00DF) folds to "ss" (length expansion).
 /// - Greek 'Σ' (U+03A3) folds to 'σ' (U+03C3) or 'ς' (U+03C2).
+///
 /// In TrustBridge, only ASCII bytes are accepted, preventing length change or alias attacks.
 #[test]
 fn test_german_eszett_and_greek_sigma_rejected_and_cannot_impersonate() {

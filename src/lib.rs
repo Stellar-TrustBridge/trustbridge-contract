@@ -2287,7 +2287,9 @@ impl TrustBridgeContract {
         }
         .publish(&env);
 
-        push_audit_entry(
+        // Always recorded, even when this change disables auditing, so the
+        // audit trail cannot be switched off without leaving a trace.
+        crate::storage::push_audit_entry_always(
             &env,
             AuditLogEntry::new(AuditEventType::AuditConfigChanged, timestamp, Some(admin)),
         );

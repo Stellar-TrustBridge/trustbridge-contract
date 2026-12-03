@@ -2237,14 +2237,38 @@ pub fn get_audit_logs(env: &Env) -> Vec<crate::audit::AuditLogEntry> {
         .unwrap_or_else(|| Vec::new(env))
 }
 
+/// Append an audit entry, honoring the stored [`AuditConfig`]:
+///
+/// - `enabled == false` makes this a no-op (the log and stats do not grow).
+/// - the ring holds at most `max_events` entries, clamped to
+///   `1..=MAX_AUDIT_LOG_ENTRIES`; a lowered limit trims the oldest entries on
+///   the next write.
+///
+/// [`AuditConfig`]: crate::audit::AuditConfig
 pub fn push_audit_entry(env: &Env, entry: crate::audit::AuditLogEntry) {
+    if !get_audit_config(env).enabled {
+        return;
+    }
+    append_audit_entry(env, entry);
+}
+
+/// Append an entry even while auditing is disabled. Used only for
+/// `AuditConfigChanged`, so turning the audit trail off is itself recorded.
+pub fn push_audit_entry_always(env: &Env, entry: crate::audit::AuditLogEntry) {
+    append_audit_entry(env, entry);
+}
+
+fn append_audit_entry(env: &Env, entry: crate::audit::AuditLogEntry) {
     let mut logs = get_audit_logs(env);
     let mut stats = get_audit_stats(env);
 
     stats.record_event(entry.event_type);
     set_audit_stats(env, &stats);
 
-    if logs.len() >= MAX_AUDIT_LOG_ENTRIES {
+    let capacity = get_audit_config(env)
+        .max_events
+        .clamp(1, MAX_AUDIT_LOG_ENTRIES);
+    while logs.len() >= capacity {
         logs.pop_front();
     }
     logs.push_back(entry);

@@ -1308,11 +1308,8 @@ fn test_multisig_upgrade_delay_precedes_cooldown_error() {
     env.ledger().set_timestamp(2_500);
     env.as_contract(&contract_id, || {
         let health = TrustBridgeContract::get_health(env.clone()).unwrap();
+        // Decreased from 2_500 in phase 1: the cooldown counts down monotonically.
         assert_eq!(health.cooldown_remaining_secs, 1_500);
-        assert!(
-            1_500 < 2_500,
-            "cooldown_remaining_secs decreased monotonically"
-        );
 
         let err = TrustBridgeContract::execute_upgrade(env.clone(), admin.clone(), 0);
         assert_eq!(
