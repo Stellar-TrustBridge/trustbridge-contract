@@ -3058,7 +3058,10 @@ mod pending_reverify_tests {
         for size in [100u32, 500, 1000] {
             let env = Env::default();
             let contract_id = setup(&env);
+            // Seeding `size` entries in one frame is test setup, not a real
+            // transaction: lift both the CPU budget and the resource limits.
             env.cost_estimate().budget().reset_unlimited();
+            env.cost_estimate().disable_resource_limits();
             env.as_contract(&contract_id, || {
                 let mut index = Vec::new(&env);
                 for i in 0..size {

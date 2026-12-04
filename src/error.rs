@@ -90,11 +90,6 @@ use soroban_sdk::contracterror;
 /// | 31 | `VerifierAllowlistFull` | `add_verifier` |
 /// | 32 | `VerifierNotAllowlisted` | `remove_verifier` |
 /// | 33 | `VerifierExpiryInPast` | `add_verifier` |
-/// | 34 | `VerifierNotAllowlisted` | `remove_verifier` |
-/// | 35 | `NoPendingRoleGrant` | `activate_role`, `cancel_role_grant` |
-/// | 36 | `RoleGrantNotReady` | `activate_role` |
-/// | 37 | `ProvenanceMissing` | `assert_build`, `set_provenance_digests` |
-/// | 38 | `ProvenanceMismatch` | `assert_build` |
 /// | 34 | `NoPendingRoleGrant` | `activate_role`, `cancel_role_grant` |
 /// | 35 | `RoleGrantNotReady` | `activate_role` |
 /// | 36 | `ProvenanceMissing` | `assert_build` |
@@ -105,17 +100,6 @@ use soroban_sdk::contracterror;
 /// | 42 | `UpgradeProposalAlreadyApproved` | `approve_upgrade` |
 /// | 43 | `UpgradeProposalDelayActive` | `execute_upgrade` |
 /// | 44 | `UpgradeProposalInsufficientApprovals` | `execute_upgrade` |
-/// | 46 | `FallbackListFull` | `register` |
-/// | 47 | `UsernameTaken` | `rename` |
-/// | 48 | `RotationRequired` | `register` (direct address change while delay armed) |
-/// | 49 | `RotationPending` | `rename`, `request_address_rotation` |
-/// | 50 | `NoRotationPending` | `execute_address_rotation`, `cancel_address_rotation` |
-/// | 51 | `RotationNotReady` | `execute_address_rotation` |
-/// | 52 | `InvalidCursor` | `get_registered_paginated`, `get_public_paginated` |
-/// | 53 | `VerifyRateLimited` | `verify`, `revoke_verification`, `batch_verify` |
-/// | 54 | `DualControlRequired` | `batch_remove` (above threshold) |
-/// | 55 | `BatchRemoveProposalPending` | `propose_batch_remove` |
-/// | 56 | `NoPendingBatchRemove` | `execute_batch_remove`, `cancel_batch_remove` |
 /// | 45 | `ThresholdExceedsSignerCap` | `set_upgrade_threshold` |
 /// | 46 | `FallbackListFull` | `register` |
 /// | 47 | `UsernameTaken` | `rename` |

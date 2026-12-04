@@ -14,4 +14,4 @@
 # Reproducible only with rust-toolchain.toml's pinned rustc, Stellar CLI
 # 26.1.0, and the committed Cargo.lock (all three are embedded in the WASM).
 # See docs/DEPLOYMENT.md#wasm-hash-verification for operator verification steps.
-da94f06adb42560232352ba1b88ab5f3dd9275b684a80056883630ab9a45004d
+37360a7a3b4d9474c431a68a45a9025f36e35a2fcfc30c78da49048291db67cd
