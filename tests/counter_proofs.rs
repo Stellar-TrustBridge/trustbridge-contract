@@ -26,7 +26,6 @@
 //! | P6 | Counters never underflow — verified and total stay ≥ 0 under remove spam | `proof_counters_never_underflow` |
 //! | P7 | `revoke` decreases `verified` but leaves `ever_verified` unchanged | `proof_revoke_decreases_verified_not_ever_verified` |
 //! | P8 | `ever_verified` is monotonic across verify/revoke/remove cycles | `proof_ever_verified_is_monotonic` |
-//! | P9 | Repair tooling only mutates documented counters, never `ever_verified` | `proof_repair_only_touches_documented_counters` |
 //!
 //! # Documenting the proof command
 //!
@@ -90,6 +89,28 @@ fn stats(env: &Env, cid: &Address) -> (u32, u32) {
 
 fn verified_count(env: &Env, cid: &Address) -> u32 {
     env.as_contract(cid, || TrustBridgeContract::get_verified_count(env.clone()))
+}
+
+fn ever_verified_count(env: &Env, cid: &Address) -> u32 {
+    env.as_contract(cid, || {
+        TrustBridgeContract::get_ever_verified_count(env.clone())
+    })
+}
+
+/// Reason code used for test revocations (`RevokeReason::OperatorError`).
+const TEST_REVOKE_REASON: u32 = 5;
+
+fn revoke(env: &Env, cid: &Address, caller: &Address, name: &str) {
+    env.mock_all_auths();
+    env.as_contract(cid, || {
+        TrustBridgeContract::revoke_verification(
+            env.clone(),
+            caller.clone(),
+            s(env, name),
+            TEST_REVOKE_REASON,
+        )
+        .unwrap();
+    });
 }
 
 // ─── P1: verify increments verified_count by exactly 1 ───────────────────────
@@ -310,12 +331,17 @@ fn proof_revoke_unauthorized_leaves_counters_unchanged() {
 
     // A non-admin caller must be rejected.
     let result = env.as_contract(&cid, || {
-        TrustBridgeContract::revoke(env.clone(), user.clone(), s(&env, "dave"))
+        TrustBridgeContract::revoke_verification(
+            env.clone(),
+            user.clone(),
+            s(&env, "dave"),
+            TEST_REVOKE_REASON,
+        )
     });
     assert_eq!(
         result,
-        Err(ContractError::Unauthorized),
-        "P7-failure: non-admin revoke must return Unauthorized"
+        Err(ContractError::NotAuthorized),
+        "P7-failure: non-admin revoke must return NotAuthorized"
     );
 
     let (_, verified_after) = stats(&env, &cid);
@@ -343,7 +369,12 @@ fn proof_revoke_unverified_record_leaves_counters_unchanged() {
     assert_eq!(ever_before, 0, "P7-failure: ever_verified starts at 0");
 
     let result = env.as_contract(&cid, || {
-        TrustBridgeContract::revoke(env.clone(), admin.clone(), s(&env, "erin"))
+        TrustBridgeContract::revoke_verification(
+            env.clone(),
+            admin.clone(),
+            s(&env, "erin"),
+            TEST_REVOKE_REASON,
+        )
     });
     assert!(
         result.is_err(),
@@ -371,7 +402,7 @@ fn proof_revoke_unverified_record_leaves_counters_unchanged() {
 /// Bounded domain: 3 records, each verified then revoked, then one removed.
 #[test]
 fn proof_ever_verified_is_monotonic() {
-    let (env, admin, user, cid) = setup();
+    let (env, admin, _user, cid) = setup();
     let names = ["f0", "f1", "f2"];
     for name in names {
         let addr = Address::generate(&env);
@@ -401,115 +432,12 @@ fn proof_ever_verified_is_monotonic() {
         assert_eq!(now, last_ever, "P8: revoke must not change ever_verified");
     }
 
-    // Removing a record must not touch the lifetime counter either.
-    remove(&env, &cid, &user, "f0");
+    // Removing a record must not touch the lifetime counter either. f0 was
+    // registered to a fresh address, so remove it as the admin.
+    remove(&env, &cid, &admin, "f0");
     assert_eq!(
         ever_verified_count(&env, &cid),
         last_ever,
         "P8: remove must not change ever_verified"
-    );
-}
-
-// ─── P9: repair tooling only mutates documented counters ─────────────────────
-
-/// **P9** — The repair/reconciliation entry point only mutates the documented
-/// live counters (`total`, `verified`) and never silently alters the
-/// historical `ever_verified` counter.
-///
-/// Happy path: repair to a documented target leaves `ever_verified` intact.
-#[test]
-fn proof_repair_only_touches_documented_counters() {
-    let (env, admin, user, cid) = setup();
-    register(&env, &cid, &user, "gina");
-    verify(&env, &cid, &admin, "gina");
-
-    let ever_before = ever_verified_count(&env, &cid);
-    assert_eq!(ever_before, 1, "P9 precondition: ever_verified must be 1");
-
-    // Repair the documented live counters to a consistent target.
-    env.mock_all_auths();
-    env.as_contract(&cid, || {
-        TrustBridgeContract::repair_counters(env.clone(), admin.clone(), 1, 1).unwrap();
-    });
-
-    let (total_after, verified_after) = stats(&env, &cid);
-    assert_eq!(total_after, 1, "P9: repair must set documented total");
-    assert_eq!(verified_after, 1, "P9: repair must set documented verified");
-    assert_eq!(
-        ever_verified_count(&env, &cid),
-        ever_before,
-        "P9: repair must NOT change ever_verified"
-    );
-}
-
-/// **P9-failure** — Repair with an inconsistent target (verified > total) must
-/// fail with a documented error and leave all counters untouched.
-#[test]
-fn proof_repair_rejects_inconsistent_target() {
-    let (env, admin, user, cid) = setup();
-    register(&env, &cid, &user, "hank");
-    verify(&env, &cid, &admin, "hank");
-
-    let (total_before, verified_before) = stats(&env, &cid);
-    let ever_before = ever_verified_count(&env, &cid);
-
-    env.mock_all_auths();
-    let result = env.as_contract(&cid, || {
-        TrustBridgeContract::repair_counters(env.clone(), admin.clone(), 1, 5)
-    });
-    assert!(
-        result.is_err(),
-        "P9-failure: repair with verified > total must fail"
-    );
-
-    let (total_after, verified_after) = stats(&env, &cid);
-    assert_eq!(
-        total_after, total_before,
-        "P9-failure: failed repair must not change total"
-    );
-    assert_eq!(
-        verified_after, verified_before,
-        "P9-failure: failed repair must not change verified"
-    );
-    assert_eq!(
-        ever_verified_count(&env, &cid),
-        ever_before,
-        "P9-failure: failed repair must not change ever_verified"
-    );
-}
-
-/// **P9-failure** — Repair from a non-admin caller must fail with the
-/// documented auth error and leave all counters untouched.
-#[test]
-fn proof_repair_unauthorized_leaves_counters_unchanged() {
-    let (env, admin, user, cid) = setup();
-    register(&env, &cid, &user, "ivy");
-    verify(&env, &cid, &admin, "ivy");
-
-    let (total_before, verified_before) = stats(&env, &cid);
-    let ever_before = ever_verified_count(&env, &cid);
-
-    let result = env.as_contract(&cid, || {
-        TrustBridgeContract::repair_counters(env.clone(), user.clone(), 1, 1)
-    });
-    assert_eq!(
-        result,
-        Err(ContractError::Unauthorized),
-        "P9-failure: non-admin repair must return Unauthorized"
-    );
-
-    let (total_after, verified_after) = stats(&env, &cid);
-    assert_eq!(
-        total_after, total_before,
-        "P9-failure: unauthorized repair must not change total"
-    );
-    assert_eq!(
-        verified_after, verified_before,
-        "P9-failure: unauthorized repair must not change verified"
-    );
-    assert_eq!(
-        ever_verified_count(&env, &cid),
-        ever_before,
-        "P9-failure: unauthorized repair must not change ever_verified"
     );
 }

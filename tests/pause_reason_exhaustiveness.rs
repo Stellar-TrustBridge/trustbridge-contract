@@ -12,8 +12,10 @@
 
 #![cfg(test)]
 
-use soroban_sdk::{Env, String};
-use trustbridge_contract::{ContractError, PauseReason, TrustBridgeContract};
+use soroban_sdk::{testutils::Address as _, Env};
+use trustbridge_contract::{
+    ContractError, PauseReason, TrustBridgeContract, TrustBridgeContractClient,
+};
 
 /// Every PauseReason discriminant currently defined in `src/storage.rs`.
 ///
@@ -97,19 +99,21 @@ fn test_pause_entrypoint_rejects_undocumented_reason_codes() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
 
         // Unknown reason code should return InvalidPauseReason
         let invalid_codes = [0, 5, 10, 100, 1000];
         for &code in &invalid_codes {
             assert_eq!(
-                TrustBridgeContract::pause(env.clone(), code),
-                Err(ContractError::InvalidPauseReason),
+                client.try_pause(&code),
+                Err(Ok(ContractError::InvalidPauseReason)),
                 "pause() accepted unknown reason code {code}"
             );
         }
-    });
+    }
 }
 
 #[test]
@@ -119,21 +123,23 @@ fn test_unpause_entrypoint_rejects_undocumented_reason_codes() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
         // Pause first with a valid code
-        TrustBridgeContract::pause(env.clone(), 1).unwrap();
+        client.pause(&1);
 
         // Unknown reason code for unpause should return InvalidPauseReason
         let invalid_codes = [0, 5, 10, 100, 1000];
         for &code in &invalid_codes {
             assert_eq!(
-                TrustBridgeContract::unpause(env.clone(), code),
-                Err(ContractError::InvalidPauseReason),
+                client.try_unpause(&code),
+                Err(Ok(ContractError::InvalidPauseReason)),
                 "unpause() accepted unknown reason code {code}"
             );
         }
-    });
+    }
 }
 
 #[test]
@@ -143,21 +149,23 @@ fn test_pause_entrypoint_accepts_all_documented_codes() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
 
         for &code in DOCUMENTED_VARIANTS {
             // Unpause first if needed
-            if TrustBridgeContract::is_paused(env.clone()) {
-                TrustBridgeContract::unpause(env.clone(), 4).unwrap();
+            if client.is_paused() {
+                client.unpause(&4);
             }
 
             assert!(
-                TrustBridgeContract::pause(env.clone(), code).is_ok(),
+                client.try_pause(&code).is_ok(),
                 "pause() rejected documented reason code {code}"
             );
         }
-    });
+    }
 }
 
 #[test]
@@ -167,21 +175,23 @@ fn test_unpause_entrypoint_accepts_all_documented_codes() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
 
         for &code in DOCUMENTED_VARIANTS {
             // Ensure paused first
-            if !TrustBridgeContract::is_paused(env.clone()) {
-                TrustBridgeContract::pause(env.clone(), 1).unwrap();
+            if !client.is_paused() {
+                client.pause(&1);
             }
 
             assert!(
-                TrustBridgeContract::unpause(env.clone(), code).is_ok(),
+                client.try_unpause(&code).is_ok(),
                 "unpause() rejected documented reason code {code}"
             );
         }
-    });
+    }
 }
 
 #[test]
@@ -191,18 +201,20 @@ fn test_set_paused_entrypoint_rejects_undocumented_reason_codes() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
 
         let invalid_codes = [0, 5, 10, 100, 1000];
         for &code in &invalid_codes {
             assert_eq!(
-                TrustBridgeContract::set_paused(env.clone(), admin.clone(), true, code),
-                Err(ContractError::InvalidPauseReason),
+                client.try_set_paused(&true, &code),
+                Err(Ok(ContractError::InvalidPauseReason)),
                 "set_paused() accepted unknown reason code {code}"
             );
         }
-    });
+    }
 }
 
 #[test]
@@ -225,18 +237,20 @@ fn test_pause_reason_snapshot_in_storage_is_queryable() {
     let contract_id = env.register(TrustBridgeContract, ());
 
     env.mock_all_auths();
-    env.as_contract(&contract_id, || {
-        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    {
+        // One invocation per call: admin auth cannot repeat within a single frame.
+        let client = TrustBridgeContractClient::new(&env, &contract_id);
+        client.initialize(&admin);
 
         // Pause with SecurityIncident
-        TrustBridgeContract::pause(env.clone(), 2).unwrap();
+        client.pause(&2);
 
         // The reason should be queryable (implementation-dependent, but the
         // test documents that pause reasons are stored)
-        assert!(TrustBridgeContract::is_paused(env.clone()));
+        assert!(client.is_paused());
 
         // Unpause with Unpause reason
-        TrustBridgeContract::unpause(env.clone(), 4).unwrap();
-        assert!(!TrustBridgeContract::is_paused(env.clone()));
-    });
+        client.unpause(&4);
+        assert!(!client.is_paused());
+    }
 }
