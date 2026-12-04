@@ -35,6 +35,7 @@ yanked = "warn"
 # (crypto-bigint >= 0.7.6), then bump soroban-sdk and drop the pin comment.
 ignore = [
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint <0.7.6 timing advisory; no compatible fix: pinned by soroban's elliptic-curve ^0.13 chain; unreached code path (no secp256 builtins used)" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend bug; 4.1.3 is pinned by ed25519-dalek ^2 (soroban test host, dev-only, not in the WASM); fix needs >=5.1.0; the AVX-512/IFMA backend only compiles under cfg(nightly) and rust-toolchain.toml pins stable 1.95.0" },
 ]
 
 [licenses]

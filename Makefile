@@ -32,8 +32,6 @@ ADMIN_SOURCE ?=
 REPORT_FILE ?=
 WASM_SIZE_LIMIT ?= 204800
 
-.PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify bench-register-budget fmt lint docs docs-check check ci clean \
-        futurenet-smoke check-export-layout \
 # Set to 1 (as CI does) to fail `wasm-hash-pin` while wasm-hash.pin is still PLACEHOLDER.
 WASM_HASH_STRICT ?= 0
 FUTURENET_RPC_URL ?= https://rpc-futurenet.stellar.org
@@ -41,22 +39,20 @@ FUTURENET_FRIENDBOT_URL ?= https://friendbot-futurenet.stellar.org
 FUTURENET_IDENTITY ?= $(SOURCE)
 FUTURENET_DRY_RUN ?= false
 
-.PHONY: help build build-legacy test test-homoglyph test-rehearsal fuzz fuzz-parser soak-cursor soak-register-verify storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden bindings-golden bench bench-export bench-username bench-double-verify bench-register-budget bench-batch-register-budget bench-pending-reverify bench-budget-ci bench-update-samples fmt lint docs docs-check abi check ci clean \
-
-.PHONY: help build build-legacy test test-homoglyph test-rehearsal fuzz fuzz-parser soak-cursor soak-register-verify storage-check storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden bindings-golden bench bench-export bench-username bench-double-verify bench-register-budget bench-batch-register-budget bench-budget-ci bench-update-samples fmt lint docs docs-check abi check ci clean \
-        wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
-        deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
-        invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes install-target invoke-extend-ttl \
-        ttl-keeper \
-	export-registry validate-registry dr-test futurenet-smoke test-futurenet-smoke assert-build
-        invoke-register invoke-lookup invoke-init invoke-stats install-target invoke-extend-ttl \
-        invoke-verify invoke-revoke-verification invoke-get-all-registered invoke-export-paginated \
-        invoke-public-paginated invoke-remove invoke-set-paused \
-        invoke-batch-remove invoke-set-batch-remove-threshold invoke-get-batch-remove-threshold \
-        invoke-propose-batch-remove invoke-execute-batch-remove invoke-cancel-batch-remove \
-        invoke-get-pending-batch-remove \
-        ttl-keeper storage-help-check \
-	export-registry validate-registry dr-test futurenet-smoke network-params assert-build \
+.PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify \
+	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
+	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
+	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
+	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
+	bench-update-samples abi storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
+	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
+	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
+	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
+	test-futurenet-smoke assert-build invoke-verify invoke-revoke-verification \
+	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
+	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
+	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
+	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
 	xdr-fixtures diff-test
 
 help: ## Show this help
@@ -350,12 +346,6 @@ deploy-mainnet: build ## Deploy to Stellar Mainnet (requires explicit ADMIN and 
 	@if [ -z "$(ADMIN)" ]; then echo "Set ADMIN to the G-address of the contract admin."; exit 1; fi
 	@if [ "$(CONFIRM_MAINNET)" != "yes" ]; then echo "ERROR: CONFIRM_MAINNET=yes is required for mainnet deployment to prevent accidental mainnet deploys."; exit 1; fi
 	NETWORK=mainnet ADMIN=$(ADMIN) ./scripts/deploy.sh
-
-futurenet-smoke: ## Deploy + smoke-check a fresh Futurenet instance (ADMIN required)
-	@if [ -z "$(ADMIN)" ]; then \
-		echo "ERROR: set ADMIN to a funded Futurenet G-address."; exit 1; \
-	fi
-	ADMIN=$(ADMIN) SOURCE=$(SOURCE) NETWORK=futurenet ./scripts/futurenet_smoke_test.sh
 
 require-contract-id:
 	@if [ -z "$(CONTRACT_ID)" ]; then \
@@ -674,8 +664,6 @@ check-export-layout: ## Verify an export JSON matches the v1 layout snapshot (FI
 
 validate-registry: require-contract-id ## Validate a registry export JSON against live state, no writes (CONTRACT_ID, EXPORT_FILE, ADMIN_SOURCE=admin, REPORT_FILE=optional JSON report)
 	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) ADMIN_SOURCE=$(ADMIN_SOURCE) REPORT_FILE=$(REPORT_FILE) NETWORK=$(NETWORK) ./scripts/validate_registry.sh $(EXPORT_FILE)
-validate-registry: require-contract-id ## Validate a registry export JSON against live state, no writes (CONTRACT_ID, EXPORT_FILE, ADMIN_SOURCE=admin for full diff)
-	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) ADMIN_SOURCE=$(ADMIN_SOURCE) NETWORK=$(NETWORK) ./scripts/validate_registry.sh $(EXPORT_FILE)
 
 assert-build: require-contract-id ## Verify a locally built WASM hash matches stored provenance (WASM_HASH, CONTRACT_ID)
 	@test -n "$(WASM_HASH)" || (echo "WASM_HASH is required — run 'stellar contract build' and hash the artifact" && exit 1)
