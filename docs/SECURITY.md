@@ -146,6 +146,11 @@ integrators.
 - The same `register` call succeeds when the real address owner signs directly
   (proving the denial is about cross-contract auth boundaries, not a broken
   `register`)
+- Populated `PENDING_REVERIFY_KEY` persistent storage (set when a verified
+  contributor changes address) never weakens cross-contract denial: relaying
+  `register` for a new victim, attempting to hijack a flagged username, or
+  relaying the flagged owner's address all fail closed at host auth and leave
+  records, counters, and `get_pending_reverify_page` intact (Issue #880)
 
 **If cross-contract register is ever introduced:** It would require:
 1. A new `register_via_contract(nonce, proof)` entrypoint with explicit replay
