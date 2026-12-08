@@ -227,7 +227,20 @@ impl AuditStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, Env};
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _},
+        Env,
+    };
+
+    fn init_contract(env: &Env) -> (Address, Address) {
+        env.mock_all_auths();
+        let contract_id = env.register(crate::TrustBridgeContract, ());
+        let admin = Address::generate(env);
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+        });
+        (contract_id, admin)
+    }
 
     #[test]
     fn default_config_documents_expected_values() {
@@ -283,5 +296,448 @@ mod tests {
                 prev = entry.timestamp;
             }
         });
+    }
+
+    #[test]
+    fn admin_set_attestation_required_succeeds_and_is_idempotent_without_unauthorized_audit() {
+        let env = Env::default();
+        let (contract_id, admin) = init_contract(&env);
+
+        assert!(!env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true)
+                .unwrap();
+        });
+        assert!(env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        // Repeated identical call is idempotent.
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true)
+                .unwrap();
+        });
+        assert!(env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), false)
+                .unwrap();
+        });
+        assert!(!env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        env.as_contract(&contract_id, || {
+            let stats = crate::TrustBridgeContract::get_audit_stats(env.clone());
+            assert_eq!(stats.unauthorized_attempts, 0);
+            for entry in crate::TrustBridgeContract::get_audit_logs(env.clone()).iter() {
+                assert_ne!(entry.event_type, AuditEventType::UnauthorizedAttempt);
+            }
+        });
+    }
+
+    #[test]
+    fn unauthorized_set_attestation_required_records_audit_attempt_and_preserves_flag() {
+        let env = Env::default();
+        let (contract_id, admin) = init_contract(&env);
+        let attacker_enable = Address::generate(&env);
+        let attacker_disable = Address::generate(&env);
+
+        let (baseline_stats, baseline_len) = env.as_contract(&contract_id, || {
+            (
+                crate::TrustBridgeContract::get_audit_stats(env.clone()),
+                crate::TrustBridgeContract::get_audit_logs(env.clone()).len(),
+            )
+        });
+
+        env.ledger().with_mut(|li| li.timestamp = 1_700_000_100);
+        let res = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker_enable.clone(),
+                true,
+            )
+        });
+        assert_eq!(res, Err(crate::ContractError::NotAuthorized));
+        assert!(!env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        env.as_contract(&contract_id, || {
+            let stats = crate::TrustBridgeContract::get_audit_stats(env.clone());
+            assert_eq!(
+                stats.unauthorized_attempts,
+                baseline_stats.unauthorized_attempts + 1
+            );
+            assert_eq!(stats.total_events, baseline_stats.total_events + 1);
+
+            let logs = crate::TrustBridgeContract::get_audit_logs(env.clone());
+            assert_eq!(logs.len(), baseline_len + 1);
+            let last = logs.get(baseline_len).unwrap();
+            assert_eq!(last.event_type, AuditEventType::UnauthorizedAttempt);
+            assert_eq!(last.timestamp, 1_700_000_100);
+            assert_eq!(last.actor, Some(attacker_enable.clone()));
+            assert_eq!(last.target_username, None);
+            assert_eq!(last.target_address, None);
+            assert_eq!(
+                last.details,
+                Some(String::from_str(&env, "set_attestation_required"))
+            );
+        });
+
+        // Admin enables the gate; a second unauthorized caller tries to disable it.
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true)
+                .unwrap();
+        });
+        let len_before_second = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_audit_logs(env.clone()).len()
+        });
+        env.ledger().with_mut(|li| li.timestamp = 1_700_000_200);
+        let res2 = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker_disable.clone(),
+                false,
+            )
+        });
+        assert_eq!(res2, Err(crate::ContractError::NotAuthorized));
+        assert!(env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_attestation_required(env.clone())
+        }));
+
+        env.as_contract(&contract_id, || {
+            let stats2 = crate::TrustBridgeContract::get_audit_stats(env.clone());
+            assert_eq!(
+                stats2.unauthorized_attempts,
+                baseline_stats.unauthorized_attempts + 2
+            );
+            let logs2 = crate::TrustBridgeContract::get_audit_logs(env.clone());
+            assert_eq!(logs2.len(), len_before_second + 1);
+            let last2 = logs2.get(len_before_second).unwrap();
+            assert_eq!(last2.event_type, AuditEventType::UnauthorizedAttempt);
+            assert_eq!(last2.timestamp, 1_700_000_200);
+            assert_eq!(last2.actor, Some(attacker_disable.clone()));
+            assert_eq!(last2.target_username, None);
+            assert_eq!(last2.target_address, None);
+            assert_eq!(
+                last2.details,
+                Some(String::from_str(&env, "set_attestation_required"))
+            );
+        });
+    }
+
+    #[test]
+    fn non_admin_rbac_roles_and_guardian_cannot_set_attestation_required_and_are_audited() {
+        let env = Env::default();
+        let (contract_id, _admin) = init_contract(&env);
+        let upgrader = Address::generate(&env);
+        let verifier = Address::generate(&env);
+        let revoker = Address::generate(&env);
+        let guardian = Address::generate(&env);
+
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_role(
+                env.clone(),
+                upgrader.clone(),
+                crate::storage::Role::Upgrader,
+            )
+            .unwrap();
+        });
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_role(
+                env.clone(),
+                verifier.clone(),
+                crate::storage::Role::Verifier,
+            )
+            .unwrap();
+        });
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_role(
+                env.clone(),
+                revoker.clone(),
+                crate::storage::Role::Revoker,
+            )
+            .unwrap();
+        });
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
+        });
+
+        // Self-validate that all privileged non-admin roles and guardian were assigned.
+        env.as_contract(&contract_id, || {
+            assert_eq!(
+                crate::TrustBridgeContract::get_role(env.clone(), upgrader.clone()),
+                Some(crate::storage::Role::Upgrader)
+            );
+            assert_eq!(
+                crate::TrustBridgeContract::get_role(env.clone(), verifier.clone()),
+                Some(crate::storage::Role::Verifier)
+            );
+            assert_eq!(
+                crate::TrustBridgeContract::get_role(env.clone(), revoker.clone()),
+                Some(crate::storage::Role::Revoker)
+            );
+            assert_eq!(
+                crate::TrustBridgeContract::get_guardian(env.clone()),
+                Some(guardian.clone())
+            );
+        });
+
+        let (baseline_stats, before_len) = env.as_contract(&contract_id, || {
+            (
+                crate::TrustBridgeContract::get_audit_stats(env.clone()),
+                crate::TrustBridgeContract::get_audit_logs(env.clone()).len(),
+            )
+        });
+
+        let callers = [
+            upgrader.clone(),
+            verifier.clone(),
+            revoker.clone(),
+            guardian.clone(),
+        ];
+        for (idx, actor) in callers.iter().enumerate() {
+            env.ledger()
+                .with_mut(|li| li.timestamp = 1_700_001_000 + idx as u64);
+            let res = env.as_contract(&contract_id, || {
+                crate::TrustBridgeContract::set_attestation_required(
+                    env.clone(),
+                    actor.clone(),
+                    true,
+                )
+            });
+            assert_eq!(res, Err(crate::ContractError::NotAuthorized));
+            assert!(!env.as_contract(&contract_id, || {
+                crate::TrustBridgeContract::get_attestation_required(env.clone())
+            }));
+        }
+
+        env.as_contract(&contract_id, || {
+            let stats = crate::TrustBridgeContract::get_audit_stats(env.clone());
+            assert_eq!(
+                stats.unauthorized_attempts,
+                baseline_stats.unauthorized_attempts + 4
+            );
+
+            let logs = crate::TrustBridgeContract::get_audit_logs(env.clone());
+            assert_eq!(logs.len(), before_len + 4);
+            for (idx, actor) in callers.iter().enumerate() {
+                let entry = logs.get(before_len + u32::try_from(idx).unwrap()).unwrap();
+                assert_eq!(entry.event_type, AuditEventType::UnauthorizedAttempt);
+                assert_eq!(entry.actor, Some(actor.clone()));
+                assert_eq!(entry.target_username, None);
+                assert_eq!(entry.target_address, None);
+                assert_eq!(entry.timestamp, 1_700_001_000 + idx as u64);
+                assert_eq!(
+                    entry.details,
+                    Some(String::from_str(&env, "set_attestation_required"))
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn unauthorized_set_attestation_required_respects_audit_config_suppression() {
+        let env = Env::default();
+        let (contract_id, admin) = init_contract(&env);
+        let attacker = Address::generate(&env);
+
+        // Suppress unauthorized logging only.
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_audit_config(
+                env.clone(),
+                admin.clone(),
+                true,
+                100,
+                false,
+            )
+            .unwrap();
+        });
+        let before_logs = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_audit_logs(env.clone()).len()
+        });
+        let res = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker.clone(),
+                true,
+            )
+        });
+        assert_eq!(res, Err(crate::ContractError::NotAuthorized));
+        env.as_contract(&contract_id, || {
+            assert!(!crate::TrustBridgeContract::get_attestation_required(
+                env.clone()
+            ));
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_stats(env.clone()).unauthorized_attempts,
+                0
+            );
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_logs(env.clone()).len(),
+                before_logs
+            );
+        });
+
+        // Disable audit logging globally while log_unauthorized is true.
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_audit_config(
+                env.clone(),
+                admin.clone(),
+                false,
+                100,
+                true,
+            )
+            .unwrap();
+        });
+        let before_logs_disabled = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_audit_logs(env.clone()).len()
+        });
+        let res2 = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker.clone(),
+                true,
+            )
+        });
+        assert_eq!(res2, Err(crate::ContractError::NotAuthorized));
+        env.as_contract(&contract_id, || {
+            assert!(!crate::TrustBridgeContract::get_attestation_required(
+                env.clone()
+            ));
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_stats(env.clone()).unauthorized_attempts,
+                0
+            );
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_logs(env.clone()).len(),
+                before_logs_disabled
+            );
+        });
+
+        // Re-enable auditing and confirm unauthorized attempts resume recording.
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_audit_config(
+                env.clone(),
+                admin.clone(),
+                true,
+                100,
+                true,
+            )
+            .unwrap();
+        });
+        let before_logs_reenabled = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_audit_logs(env.clone()).len()
+        });
+        let res3 = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker.clone(),
+                true,
+            )
+        });
+        assert_eq!(res3, Err(crate::ContractError::NotAuthorized));
+        env.as_contract(&contract_id, || {
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_stats(env.clone()).unauthorized_attempts,
+                1
+            );
+            let logs = crate::TrustBridgeContract::get_audit_logs(env.clone());
+            assert_eq!(logs.len(), before_logs_reenabled + 1);
+            let last = logs.get(before_logs_reenabled).unwrap();
+            assert_eq!(last.event_type, AuditEventType::UnauthorizedAttempt);
+            assert_eq!(last.actor, Some(attacker.clone()));
+            assert_eq!(last.target_username, None);
+            assert_eq!(last.target_address, None);
+            assert_eq!(
+                last.details,
+                Some(String::from_str(&env, "set_attestation_required"))
+            );
+        });
+    }
+
+    #[test]
+    fn set_attestation_required_uninitialized_and_paused_audit_behavior() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        // Uninitialized contract fails before any audit entry is written.
+        let uninit_id = env.register(crate::TrustBridgeContract, ());
+        let caller = Address::generate(&env);
+        env.as_contract(&uninit_id, || {
+            assert_eq!(
+                crate::TrustBridgeContract::set_attestation_required(
+                    env.clone(),
+                    caller.clone(),
+                    true
+                ),
+                Err(crate::ContractError::NotInitialized)
+            );
+            assert!(crate::TrustBridgeContract::get_audit_logs(env.clone()).is_empty());
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_stats(env.clone()).total_events,
+                0
+            );
+        });
+
+        // Paused contract still rejects unauthorized callers and records the attempt.
+        let (contract_id, _admin) = init_contract(&env);
+        let attacker = Address::generate(&env);
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::pause(env.clone(), 1).unwrap();
+            assert!(crate::TrustBridgeContract::is_paused(env.clone()));
+        });
+        let before_len = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::get_audit_logs(env.clone()).len()
+        });
+        let res = env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::set_attestation_required(
+                env.clone(),
+                attacker.clone(),
+                true,
+            )
+        });
+        assert_eq!(res, Err(crate::ContractError::NotAuthorized));
+        env.as_contract(&contract_id, || {
+            assert!(crate::TrustBridgeContract::is_paused(env.clone()));
+            assert!(!crate::TrustBridgeContract::get_attestation_required(
+                env.clone()
+            ));
+            assert_eq!(
+                crate::TrustBridgeContract::get_audit_stats(env.clone()).unauthorized_attempts,
+                1
+            );
+            let logs = crate::TrustBridgeContract::get_audit_logs(env.clone());
+            assert_eq!(logs.len(), before_len + 1);
+            let last = logs.get(before_len).unwrap();
+            assert_eq!(last.event_type, AuditEventType::UnauthorizedAttempt);
+            assert_eq!(last.actor, Some(attacker));
+            assert_eq!(last.target_username, None);
+            assert_eq!(last.target_address, None);
+            assert_eq!(
+                last.details,
+                Some(String::from_str(&env, "set_attestation_required"))
+            );
+        });
+    }
+
+    #[test]
+    #[should_panic]
+    fn set_attestation_required_enforces_host_require_auth_without_mock_all_auths() {
+        let env = Env::default();
+        let contract_id = env.register(crate::TrustBridgeContract, ());
+        let admin = Address::generate(&env);
+        env.as_contract(&contract_id, || {
+            crate::TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+        });
+
+        // No auths mocked: even supplying the admin address must abort at require_auth().
+        let client = crate::TrustBridgeContractClient::new(&env, &contract_id);
+        client.set_attestation_required(&admin, &true);
     }
 }
