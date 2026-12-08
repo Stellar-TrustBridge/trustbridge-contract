@@ -2507,7 +2507,9 @@ impl TrustBridgeContract {
 
         // Cross-contract auth boundary: require_auth binds this address, not a
         // caller-supplied identity or sibling-contract context. Keep registration
-        // fail-closed here instead of adding a trusted-relayer allowlist.
+        // fail-closed here instead of adding a trusted-relayer allowlist,
+        // regardless of whether `PENDING_REVERIFY_KEY` storage entries exist
+        // for this or other usernames (Issue #880).
         stellar_address.require_auth();
 
         // Validate fallback address list size and require auth on each.

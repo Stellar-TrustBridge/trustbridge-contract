@@ -169,3 +169,224 @@ fn malformed_oversized_and_paused_register_leave_no_partial_state() {
     assert!(!client.has_record(&s(&env, "valid-user")));
     assert!(!admin.to_string().is_empty());
 }
+
+/// Helper that creates a verified contributor and rotates their identity
+/// address via direct `register`, leaving a live `PENDING_REVERIFY_KEY` entry
+/// in persistent storage, then clears all mocked auths so subsequent calls
+/// enforce real Soroban host authorization.
+fn seed_pending_reverify_user(
+    env: &Env,
+    registry_id: &Address,
+    admin: &Address,
+    username: &str,
+) -> (Address, Address) {
+    let client = TrustBridgeContractClient::new(env, registry_id);
+    let old_addr = Address::generate(env);
+    let new_addr = Address::generate(env);
+
+    env.mock_all_auths();
+    client.register(&s(env, username), &old_addr, &Vec::new(env));
+    client.verify(admin, &s(env, username));
+    client.register(&s(env, username), &new_addr, &Vec::new(env));
+    // Clear mocked auths so all subsequent cross-contract calls hit the real
+    // Soroban host authorization boundary.
+    env.set_auths(&[]);
+
+    let pending = client.get_pending_reverify_page(&0, &10);
+    assert!(
+        pending.contains(s(env, username)),
+        "expected {username} to have a live PENDING_REVERIFY_KEY entry"
+    );
+    (old_addr, new_addr)
+}
+
+/// Issue #880: Presence of `PENDING_REVERIFY_KEY` storage must never open a
+/// cross-contract `register` path for either a brand-new victim or the
+/// flagged contributor itself.
+#[test]
+fn cross_contract_register_denied_with_pending_reverify_storage_present() {
+    let env = Env::default();
+    let (registry_id, admin) = deployed_registry(&env);
+    let (_old_addr, current_owner) =
+        seed_pending_reverify_user(&env, &registry_id, &admin, "flagged-user");
+
+    let caller_id = env.register(CallerContract, ());
+    let caller_client = CallerContractClient::new(&env, &caller_id);
+    let new_victim = Address::generate(&env);
+    let attacker = Address::generate(&env);
+
+    // 1. Cross-contract register for a brand-new victim still fails closed.
+    let res_new = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        caller_client.relay_register(
+            &registry_id,
+            &s(&env, "fresh-victim"),
+            &new_victim,
+            &Vec::new(&env),
+        );
+    }));
+    assert!(
+        res_new.is_err(),
+        "C2C register for new victim unexpectedly succeeded while reverify storage was present"
+    );
+
+    // 2. Cross-contract register trying to hijack the flagged user with an
+    //    attacker address fails closed.
+    let res_hijack = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        caller_client.relay_register(
+            &registry_id,
+            &s(&env, "flagged-user"),
+            &attacker,
+            &Vec::new(&env),
+        );
+    }));
+    assert!(
+        res_hijack.is_err(),
+        "C2C register hijacking pending-reverify user unexpectedly succeeded"
+    );
+
+    // 3. Cross-contract register relaying even the current owner's address for
+    //    the flagged user fails closed at host auth.
+    let res_relay_owner = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        caller_client.relay_register(
+            &registry_id,
+            &s(&env, "flagged-user"),
+            &current_owner,
+            &Vec::new(&env),
+        );
+    }));
+    assert!(
+        res_relay_owner.is_err(),
+        "C2C register relaying flagged user's owner address unexpectedly succeeded"
+    );
+
+    // Registry state and pending-reverify storage remain completely intact.
+    let client = TrustBridgeContractClient::new(&env, &registry_id);
+    let stats = client.get_stats();
+    assert_eq!(stats.total, 1);
+    assert_eq!(stats.verified, 0);
+    assert!(!client.has_record(&s(&env, "fresh-victim")));
+    assert_eq!(
+        client
+            .get_address(&s(&env, "flagged-user"))
+            .map(|r| r.stellar_address),
+        Some(current_owner)
+    );
+    let pending = client.get_pending_reverify_page(&0, &10);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending.get(0), Some(s(&env, "flagged-user")));
+}
+
+/// Issue #880: Deterministic spoof matrix across multiple populated
+/// `PENDING_REVERIFY_KEY` entries leaves every flagged entry and registry
+/// counter untouched.
+#[test]
+fn cross_contract_spoof_matrix_denied_with_multiple_reverify_entries() {
+    let env = Env::default();
+    let (registry_id, admin) = deployed_registry(&env);
+    let (_old_a, owner_a) = seed_pending_reverify_user(&env, &registry_id, &admin, "alice-flag");
+    let (_old_b, owner_b) = seed_pending_reverify_user(&env, &registry_id, &admin, "bob-flag");
+
+    let caller_id = env.register(CallerContract, ());
+    let caller_client = CallerContractClient::new(&env, &caller_id);
+
+    for i in 0u32..16 {
+        let target = Address::generate(&env);
+        let payload = match i % 5 {
+            0 => String::from_str(&env, ""),
+            1 => s(&env, "alice-flag"),
+            2 => s(&env, "bob-flag"),
+            3 => s(&env, "../../escape"),
+            _ => s(&env, &format!("c2c-user-{i}")),
+        };
+
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            caller_client.relay_register(&registry_id, &payload, &target, &Vec::new(&env));
+        }));
+        assert!(
+            res.is_err(),
+            "C2C spoof payload {i} unexpectedly registered"
+        );
+    }
+
+    let client = TrustBridgeContractClient::new(&env, &registry_id);
+    assert_eq!(client.get_stats().total, 2);
+    assert_eq!(
+        client
+            .get_address(&s(&env, "alice-flag"))
+            .map(|r| r.stellar_address),
+        Some(owner_a)
+    );
+    assert_eq!(
+        client
+            .get_address(&s(&env, "bob-flag"))
+            .map(|r| r.stellar_address),
+        Some(owner_b)
+    );
+    let pending = client.get_pending_reverify_page(&0, &10);
+    assert_eq!(pending.len(), 2);
+    assert!(pending.contains(s(&env, "alice-flag")));
+    assert!(pending.contains(s(&env, "bob-flag")));
+}
+
+/// Issue #880 positive control & failure-path preservation: direct owner
+/// registration still succeeds alongside pending-reverify storage, while
+/// malformed/oversized/paused direct calls fail closed without corrupting
+/// existing pending-reverify flags.
+#[test]
+fn direct_register_and_guards_preserve_reverify_storage() {
+    let env = Env::default();
+    let (registry_id, admin) = deployed_registry(&env);
+    let (_old_addr, flagged_owner) =
+        seed_pending_reverify_user(&env, &registry_id, &admin, "flagged-user");
+
+    env.mock_all_auths();
+    let client = TrustBridgeContractClient::new(&env, &registry_id);
+    let direct_owner = Address::generate(&env);
+
+    // Direct owner-signed register succeeds while reverify storage exists.
+    client.register(&s(&env, "direct-user"), &direct_owner, &Vec::new(&env));
+    assert!(client.has_record(&s(&env, "direct-user")));
+    assert_eq!(client.get_stats().total, 2);
+    assert!(client
+        .get_pending_reverify_page(&0, &10)
+        .contains(s(&env, "flagged-user")));
+
+    // Malformed, oversized-fallback, and paused direct register calls fail
+    // closed and leave `flagged-user`'s record and reverify flag untouched.
+    assert_eq!(
+        client.try_register(&s(&env, ""), &direct_owner, &Vec::new(&env)),
+        Err(Ok(ContractError::InvalidUsername))
+    );
+
+    let mut fallbacks = Vec::new(&env);
+    for _ in 0..=trustbridge_contract::MAX_FALLBACK_ADDRESSES {
+        fallbacks.push_back(Address::generate(&env));
+    }
+    assert_eq!(
+        client.try_register(&s(&env, "another-user"), &direct_owner, &fallbacks),
+        Err(Ok(ContractError::FallbackListFull))
+    );
+
+    client.set_paused(&true, &1);
+    assert_eq!(
+        client.try_register(&s(&env, "another-user"), &direct_owner, &Vec::new(&env)),
+        Err(Ok(ContractError::Paused))
+    );
+    client.unpause(&1);
+
+    assert_eq!(client.get_stats().total, 2);
+    assert!(!client.has_record(&s(&env, "another-user")));
+    assert_eq!(
+        client
+            .get_address(&s(&env, "flagged-user"))
+            .map(|r| r.stellar_address),
+        Some(flagged_owner)
+    );
+    let pending_before_verify = client.get_pending_reverify_page(&0, &10);
+    assert_eq!(pending_before_verify.len(), 1);
+    assert_eq!(pending_before_verify.get(0), Some(s(&env, "flagged-user")));
+
+    // Re-verifying clears only the flagged user's pending-reverify storage.
+    client.verify(&admin, &s(&env, "flagged-user"));
+    assert!(client.get_pending_reverify_page(&0, &10).is_empty());
+}
