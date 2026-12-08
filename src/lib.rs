@@ -1335,6 +1335,7 @@ impl TrustBridgeContract {
     /// # Errors
     ///
     /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
+    /// - [`ContractError::ZeroAddress`] if `caller` is the zero/burn address.
     /// - [`ContractError::NotAuthorized`] if `caller` is not the admin.
     pub fn set_attestation_required(
         env: Env,
@@ -1342,6 +1343,9 @@ impl TrustBridgeContract {
         required: bool,
     ) -> Result<(), ContractError> {
         require_initialized(&env)?;
+        if is_zero_address(&env, &caller) {
+            return Err(ContractError::ZeroAddress);
+        }
         caller.require_auth();
 
         let admin = get_admin(&env)?;

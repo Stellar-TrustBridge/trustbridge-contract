@@ -2697,9 +2697,9 @@ the contract is paused.
 
 | | |
 |---|---|
-| **Auth** | Contract admin |
+| **Auth** | Contract admin (`caller` must not be the zero/burn address) |
 | **Mutates** | Yes |
-| **Errors** | `NotInitialized`, `NetworkMismatch`, `NotAuthorized` |
+| **Errors** | `NotInitialized`, `NetworkMismatch`, `ZeroAddress`, `NotAuthorized` |
 
 **Since:** added in Issue #198. Existing deployments default to `false`.
 

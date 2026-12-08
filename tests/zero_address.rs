@@ -443,3 +443,105 @@ fn test_security_md_zero_address_documentation_is_accurate() {
         );
     });
 }
+
+// ── Attestation setter zero-address guards (Issue #882) ──────────────────────
+
+/// Happy path: the valid contract admin can enable and disable
+/// `set_attestation_required` (including while paused), updating both getters.
+#[test]
+fn test_valid_admin_set_attestation_required_succeeds_with_mock_all_auths() {
+    let (env, admin, contract_id) = setup();
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+        TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true).unwrap();
+        assert!(TrustBridgeContract::get_attestation_required(env.clone()));
+        assert!(TrustBridgeContract::is_attestation_required(env.clone()));
+    });
+
+    // Remains operational while paused for emergency governance hardening
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::pause(env.clone(), 1).unwrap();
+    });
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), false).unwrap();
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+}
+
+/// Failure path 1: `set_attestation_required` rejects the zero/burn `caller`
+/// with `ZeroAddress` before `require_auth`, without mutating policy state.
+#[test]
+fn test_zero_address_set_attestation_required_rejected_with_mock_all_auths() {
+    let (env, admin, contract_id) = setup();
+    let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        let res =
+            TrustBridgeContract::set_attestation_required(env.clone(), zero_addr.clone(), true);
+        assert_eq!(res, Err(ContractError::ZeroAddress));
+        assert!(
+            !TrustBridgeContract::get_attestation_required(env.clone()),
+            "zero-address call must not enable attestation_required"
+        );
+
+        // Enable as valid admin, then confirm zero-address caller cannot disable it either
+        TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true).unwrap();
+        let res_disable =
+            TrustBridgeContract::set_attestation_required(env.clone(), zero_addr.clone(), false);
+        assert_eq!(res_disable, Err(ContractError::ZeroAddress));
+        assert!(
+            TrustBridgeContract::get_attestation_required(env.clone()),
+            "zero-address call must not clear attestation_required"
+        );
+    });
+}
+
+/// Even if an instance in a sandbox/test harness were initialized with the
+/// zero address as admin under `mock_all_auths`, `set_attestation_required`
+/// still fails closed with `ZeroAddress` before `caller == admin` matches.
+#[test]
+fn test_zero_address_admin_still_rejected_by_set_attestation_required() {
+    let env = Env::default();
+    let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), zero_addr.clone()).unwrap();
+        let res = TrustBridgeContract::set_attestation_required(env.clone(), zero_addr, true);
+        assert_eq!(res, Err(ContractError::ZeroAddress));
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+}
+
+/// Failure path 2: uninitialized calls fail with `NotInitialized` and non-zero
+/// unauthorized callers fail with `NotAuthorized` (distinct from `ZeroAddress`).
+#[test]
+fn test_set_attestation_required_distinct_uninitialized_and_unauthorized_errors() {
+    let raw_env = Env::default();
+    let zero_addr = Address::from_string(&s(&raw_env, ZERO_ADDRESS_STRKEY));
+    let uninit_id = raw_env.register(TrustBridgeContract, ());
+    raw_env.mock_all_auths();
+
+    raw_env.as_contract(&uninit_id, || {
+        assert_eq!(
+            TrustBridgeContract::set_attestation_required(raw_env.clone(), zero_addr, true),
+            Err(ContractError::NotInitialized)
+        );
+    });
+
+    let (env, _admin, contract_id) = setup();
+    let stranger = Address::generate(&env);
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::set_attestation_required(env.clone(), stranger, true),
+            Err(ContractError::NotAuthorized)
+        );
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+}
