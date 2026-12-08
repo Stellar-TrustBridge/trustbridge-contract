@@ -2024,3 +2024,45 @@ reserved name. Corpus seeds live in
 mixed-case reserved names, a non-reserved valid username, an empty
 string, and a syntactically invalid name (consecutive hyphens). Run with
 `cargo +nightly fuzz run username_reserved_consistency` from `fuzz/`.
+
+## Unauthorized attestation gate attempts (Issue #879)
+
+`set_attestation_required(caller, required)` is strictly admin-only. Any
+non-admin caller — including unprivileged addresses as well as `Role::Upgrader`,
+`Role::Verifier`, `Role::Revoker`, and the emergency guardian — is rejected
+with `NotAuthorized` before `ATTESTATION_REQUIRED_KEY` is mutated, leaving the
+current gate value unchanged.
+
+Before returning `Err(ContractError::NotAuthorized)`, `set_attestation_required`
+invokes `record_unauthorized_attempt(&env, &caller, "set_attestation_required")`:
+
+- **Default `AuditConfig` (`enabled = true`, `log_unauthorized = true`)**:
+  appends an `AuditLogEntry` with `event_type = AuditEventType::UnauthorizedAttempt`,
+  `actor = Some(caller)`, `details = Some("set_attestation_required")`, and the
+  current ledger timestamp, and increments `AuditStats.unauthorized_attempts`
+  and `AuditStats.total_events`.
+- **Suppressed logging (`log_unauthorized = false` or `enabled = false`)**:
+  `set_attestation_required` still fails closed with `NotAuthorized` and leaves
+  the gate unchanged, while suppressing the audit log entry and counter increment
+  per `AuditConfig`.
+- **Uninitialized / paused boundaries**: calls prior to `initialize` return
+  `NotInitialized` without writing audit entries; calls while paused still reject
+  unauthorized callers with `NotAuthorized`, record `UnauthorizedAttempt`, and
+  leave both `is_paused()` and `get_attestation_required()` intact.
+
+**Wave operator risk note:** Disabling `log_unauthorized` or `enabled` via
+`set_audit_config` suppresses unauthorized-attempt entries for
+`set_attestation_required` (as well as other role-gated entrypoints), although
+the `set_audit_config` change itself is always recorded via
+`AuditEventType::AuditConfigChanged`. Keep `enabled = true` and
+`log_unauthorized = true` during active Wave windows so privilege-abuse probes
+against the WASM upgrade attestation gate remain visible in `get_audit_logs`
+and `get_audit_stats`.
+
+Covered by unit tests in `src/audit.rs`:
+- `admin_set_attestation_required_succeeds_and_is_idempotent_without_unauthorized_audit`
+- `unauthorized_set_attestation_required_records_audit_attempt_and_preserves_flag`
+- `non_admin_rbac_roles_and_guardian_cannot_set_attestation_required_and_are_audited`
+- `unauthorized_set_attestation_required_respects_audit_config_suppression`
+- `set_attestation_required_uninitialized_and_paused_audit_behavior`
+- `set_attestation_required_enforces_host_require_auth_without_mock_all_auths`

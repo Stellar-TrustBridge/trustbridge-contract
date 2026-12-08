@@ -1330,7 +1330,19 @@ impl TrustBridgeContract {
     ///
     /// # Auth
     ///
-    /// Requires auth from the contract admin.
+    /// Requires auth from the contract admin. Non-admin callers — including
+    /// `Role::Upgrader`, `Role::Verifier`, `Role::Revoker`, and the emergency
+    /// guardian — are rejected with [`ContractError::NotAuthorized`].
+    ///
+    /// # Audit
+    ///
+    /// Every unauthorized call records an [`AuditEventType::UnauthorizedAttempt`]
+    /// entry with `actor = Some(caller)` and
+    /// `details = Some("set_attestation_required")` whenever both
+    /// `AuditConfig.enabled` and `AuditConfig.log_unauthorized` are `true`,
+    /// before returning [`ContractError::NotAuthorized`] without mutating the
+    /// gate flag. See `docs/SECURITY.md` and `src/audit.rs` unit tests
+    /// (Issue #879).
     ///
     /// # Errors
     ///
