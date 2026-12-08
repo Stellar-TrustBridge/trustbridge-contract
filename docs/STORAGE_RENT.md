@@ -60,7 +60,8 @@ extended separately.
 
 | Key pattern | Content | TTL policy |
 |-------------|---------|------------|
-| `(Symbol("reg"), github_username)` | `ContributorRecord` | Extended by `get_record` / `set_record` via `extend_ttl(TTL_THRESHOLD, TTL_BUMP)` |
+| `(Symbol("reg"), github_username)` | `ContributorRecord` | Extended by `get_record` / `set_record` / `extend_record_ttl` via `extend_ttl(TTL_THRESHOLD, TTL_BUMP)` |
+| `(Symbol("pend_rev"), github_username)` | `bool` (`true` when pending re-verification) | Extended on write (`set_pending_reverify`); untouched (never cleared or dropped) by public `extend_registry_ttl` (`storage::extend_record_ttl`, Issue #886) |
 | `(Symbol("chunk"), chunk_idx)` | Chunked index slice | Extended when read/written |
 | `(Symbol("role"), Address)` | Role assignment | Extended when read/written |
 | `(Symbol("lastact"), github_username)` | Last action timestamp | Extended when written |
@@ -457,6 +458,43 @@ See also [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md) for how an indexer should
 react to an `index_gen` change end-to-end, and
 [ADMIN_RUNBOOK.md](ADMIN_RUNBOOK.md#registry-maintenance-recipes) for the
 `batch_remove` / `compact_index` CLI recipes themselves.
+
+---
+
+## Pending Re-Verification Flags During TTL Extension (Issue #886)
+
+When a verified contributor changes their Stellar address or renames their
+username, the contract records a per-username persistent flag under
+`(Symbol("pend_rev"), canon(github_username))` (`PENDING_REVERIFY_KEY`).
+
+`extend_registry_ttl` (`src/storage.rs::extend_record_ttl`) keeps identical
+behavior whether or not `"pend_rev"` keys exist in the registry:
+
+- **No flag drop or mutation on TTL extension:** `extend_record_ttl` bumps
+  `(Symbol("reg"), canon(name))` directly without deserializing/rewriting
+  `ContributorRecord` or calling `clear_pending_reverify`. Active `"pend_rev"`
+  flags remain intact in `get_pending_reverify(offset, limit)`, unflagged
+  records never gain synthetic `"pend_rev"` keys, and removed records return `0`
+  without resurrecting cleared flags.
+- **Unchanged batch footprint and return semantics:** Because
+  `extend_record_ttl` does not probe `(Symbol("pend_rev"), canon(name))` per
+  username, a 50-username keeper batch keeps a `1 + N` Soroban ledger footprint
+  (`51 ≤ 100` ledger entries, rather than doubling to `101 > 100`), and the
+  returned `u32` counts extended `"reg"` entries unchanged.
+- **Operator rent note for long-lived reverify queues:** Because `"pend_rev"`
+  carries its own independent persistent TTL (`TTL_BUMP` ≈ 90 days from
+  `set_pending_reverify`) and is not bumped by public `extend_registry_ttl`,
+  Wave operators must drain `get_pending_reverify(offset, limit)` (via `verify`
+  or `remove`) within the 90-day window — or explicitly extend the persistent
+  `(Symbol("pend_rev"), String("<canonical_username>"))` ledger entry via
+  `stellar contract extend --id $ID --durability persistent --key-xdr <BASE64_SCVAL_KEY>`
+  (encoding the 2-tuple ScVal `[ScSymbol("pend_rev"), ScString("<username>")]`,
+  analogous to the `"reg"` key convention above) if a flagged account remains
+  unresolved across multi-month Waves — so unresolved flags cannot archive
+  independently.
+
+Covered by `tests/extend_registry_ttl.rs` (`§ Pending Re-Verification Key
+Preservation Tests`).
 
 ---
 

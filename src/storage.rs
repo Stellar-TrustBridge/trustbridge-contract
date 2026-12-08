@@ -736,8 +736,16 @@ pub fn set_record(env: &Env, github_username: &String, record: &ContributorRecor
 /// the `ContributorRecord` first. A keeper bumping thousands of entries does not
 /// want the value, only the extension — this skips that cost.
 ///
-/// Returns whether the entry existed. A missing entry is not an error: the
-/// keeper's list is built off-chain and can lag behind removals.
+/// Issue #886: deliberately touches only `(REG_KEY, canon)` and never clears,
+/// overwrites, or probes `(PENDING_REVERIFY_KEY, canon)`. Leaving `pend_rev`
+/// untouched guarantees two invariants: (1) TTL keeper passes never drop or
+/// mutate active re-verification flags, and (2) 50-username keeper batches keep
+/// a `1 + N` ledger footprint (`51 <= 100`) instead of doubling to `1 + 2N`
+/// (`101 > 100`) and tripping Soroban's per-invocation footprint cap. See
+/// `docs/STORAGE_RENT.md` for operator guidance on long-lived `pend_rev` entries.
+///
+/// Returns whether the registration entry existed. A missing entry is not an
+/// error: the keeper's list is built off-chain and can lag behind removals.
 pub fn extend_record_ttl(env: &Env, github_username: &String) -> bool {
     let key = (REG_KEY, canon(env, github_username));
     if !env.storage().persistent().has(&key) {

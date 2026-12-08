@@ -1868,6 +1868,16 @@ TTL_BUMP` each time.
 remains available when the contract is paused, so the keeper can continue
 extending TTL during a maintenance window.
 
+**Unchanged behavior with pending re-verification keys (Issue #886):** Calling
+`extend_registry_ttl` when `pending_reverify` (`"pend_rev"`) persistent keys are
+present never clears, overwrites, or synthesizes `"pend_rev"` flags, preserves
+the exact returned record count and error codes, and keeps a `1 + N` Soroban
+ledger footprint (`51 ≤ 100` for a 50-username batch). Because `"pend_rev"` is
+not touched by `extend_registry_ttl`, it retains its independent ~90-day write
+TTL; operators keeping re-verification queues unresolved past ~90 days should
+drain `get_pending_reverify` or extend `"pend_rev"` keys explicitly (see
+[STORAGE_RENT.md](STORAGE_RENT.md#pending-re-verification-flags-during-ttl-extension-issue-886)).
+
 ```bash
 # Keeper extending TTL for cold records
 stellar contract invoke --id $ID --source keeper --network testnet --send=yes \

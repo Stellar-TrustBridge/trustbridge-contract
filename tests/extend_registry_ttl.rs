@@ -722,3 +722,277 @@ fn test_extend_registry_ttl_rejected_batch_while_paused_is_invalid_batch_size() 
         );
     });
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// § Pending Re-Verification Key Preservation Tests (Issue #886)
+// ═══════════════════════════════════════════════════════════════════════════
+
+fn reverify_ttl(env: &Env, contract_id: &Address, username: &str) -> u32 {
+    use soroban_sdk::{symbol_short, testutils::storage::Persistent as _};
+    env.as_contract(contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&(symbol_short!("pend_rev"), s(env, username)))
+    })
+}
+
+fn has_reverify_key(env: &Env, contract_id: &Address, username: &str) -> bool {
+    use soroban_sdk::symbol_short;
+    env.as_contract(contract_id, || {
+        env.storage()
+            .persistent()
+            .has(&(symbol_short!("pend_rev"), s(env, username)))
+    })
+}
+
+fn flag_user_for_reverify(env: &Env, admin: &Address, contract_id: &Address, username: &str) {
+    env.mock_all_auths();
+    let initial_addr = Address::generate(env);
+    let rotated_addr = Address::generate(env);
+
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(env, username), initial_addr, Vec::new(env))
+            .unwrap();
+    });
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::verify(env.clone(), admin.clone(), s(env, username)).unwrap();
+    });
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(env, username), rotated_addr, Vec::new(env))
+            .unwrap();
+    });
+}
+
+/// Happy path: extending TTL when `pend_rev` keys are present preserves the
+/// exact extended record count, bumps `reg` TTL without dropping or mutating
+/// `pend_rev` flags, and never synthesizes flags on unflagged records.
+#[test]
+fn test_extend_registry_ttl_unchanged_behavior_and_preserves_reverify_keys() {
+    let (env, admin, contract_id) = setup();
+
+    // alice: verified -> address change -> pending_reverify = true
+    flag_user_for_reverify(&env, &admin, &contract_id, "alice");
+
+    // bob: verified, no address change -> pending_reverify = false
+    let bob_addr = Address::generate(&env);
+    register_user(&env, &contract_id, "bob", &bob_addr);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::verify(env.clone(), admin.clone(), s(&env, "bob")).unwrap();
+    });
+
+    // carol: registered unverified -> pending_reverify = false
+    let carol_addr = Address::generate(&env);
+    register_user(&env, &contract_id, "carol", &carol_addr);
+
+    assert!(has_reverify_key(&env, &contract_id, "alice"));
+    assert!(!has_reverify_key(&env, &contract_id, "bob"));
+    assert!(!has_reverify_key(&env, &contract_id, "carol"));
+
+    // Advance 61 days so remaining TTL (< 30 days) falls below TTL_THRESHOLD.
+    advance_days(&env, 61);
+    let stale_reg_ttl = record_ttl(&env, &contract_id, "alice");
+    let rev_ttl_before = reverify_ttl(&env, &contract_id, "alice");
+    assert!(stale_reg_ttl < 30 * LEDGERS_PER_DAY);
+    assert!(rev_ttl_before > 0);
+
+    // Keeper batch includes flagged, unflagged, and unregistered usernames.
+    env.as_contract(&contract_id, || {
+        let usernames = Vec::from_array(
+            &env,
+            [
+                s(&env, "alice"),
+                s(&env, "bob"),
+                s(&env, "carol"),
+                s(&env, "unregistered-ghost"),
+            ],
+        );
+        let extended = TrustBridgeContract::extend_registry_ttl(env.clone(), usernames).unwrap();
+        assert_eq!(
+            extended, 3,
+            "return count must count registered records only, unchanged by reverify keys"
+        );
+    });
+
+    let bumped_reg_ttl = record_ttl(&env, &contract_id, "alice");
+    let rev_ttl_after = reverify_ttl(&env, &contract_id, "alice");
+    assert!(bumped_reg_ttl >= TTL_BUMP, "reg TTL must be bumped");
+    assert_eq!(
+        rev_ttl_after, rev_ttl_before,
+        "extend_registry_ttl must leave pend_rev persistent entry undisturbed"
+    );
+    assert!(has_reverify_key(&env, &contract_id, "alice"));
+    assert!(
+        !has_reverify_key(&env, &contract_id, "bob")
+            && !has_reverify_key(&env, &contract_id, "carol"),
+        "TTL extension must never synthesize pend_rev keys on unflagged records"
+    );
+
+    env.as_contract(&contract_id, || {
+        let pending = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 20).unwrap();
+        assert_eq!(
+            pending.len(),
+            1,
+            "reverify flag must not be dropped by TTL extension"
+        );
+        assert_eq!(pending.get(0).unwrap(), s(&env, "alice"));
+    });
+}
+
+/// Exact Soroban footprint proof: under default host resource enforcement
+/// (max 100 ledger entries per invocation = 2 contract code/instance entries + 98 persistent
+/// keys), extending 98 usernames that ALL carry active `pend_rev` flags succeeds
+/// without disabling resource limits. If `extend_record_ttl` ever probed or
+/// wrote `pend_rev`, even 50 usernames would touch `1 + 100 = 101 > 100` entries
+/// and trap with `Error(Budget, ExceededLimit)`.
+#[test]
+fn test_extend_registry_ttl_98_flagged_usernames_fits_exact_100_entry_footprint_and_keeps_flags() {
+    let (env, admin, contract_id) = setup();
+
+    for i in 0..98 {
+        let username = std::format!("flagged{:02}", i);
+        flag_user_for_reverify(&env, &admin, &contract_id, &username);
+    }
+
+    advance_days(&env, 61);
+
+    env.as_contract(&contract_id, || {
+        let mut usernames = Vec::new(&env);
+        for i in 0..98 {
+            usernames.push_back(s(&env, &std::format!("flagged{:02}", i)));
+        }
+        let extended = TrustBridgeContract::extend_registry_ttl(env.clone(), usernames).unwrap();
+        assert_eq!(
+            extended, 98,
+            "98 flagged records + 2 contract code/instance entries = 100 ledger entries must succeed under strict host limits"
+        );
+    });
+
+    let resources = env.cost_estimate().resources();
+    let total_read_footprint = resources.disk_read_entries + resources.memory_read_entries;
+    assert_eq!(
+        total_read_footprint, 99,
+        "exact read footprint must equal 1 (instance) + 98 (reg) = 99 entries (0 pend_rev entries)"
+    );
+    assert!(
+        total_read_footprint + resources.write_entries <= 100,
+        "combined read + instance-bump footprint must fit Soroban 100-entry ceiling"
+    );
+
+    env.as_contract(&contract_id, || {
+        let page1 = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 50).unwrap();
+        assert_eq!(
+            page1.len(),
+            50,
+            "first 50 reverify flags must remain intact"
+        );
+    });
+    env.as_contract(&contract_id, || {
+        let page2 = TrustBridgeContract::get_pending_reverify(env.clone(), 50, 50).unwrap();
+        assert_eq!(
+            page2.len(),
+            48,
+            "remaining 48 reverify flags must remain intact"
+        );
+    });
+}
+
+/// Case-folded input (`"ALICE"`) extends canonical `("reg", "alice")` while
+/// leaving `("pend_rev", "alice")` intact and canonical.
+#[test]
+fn test_extend_registry_ttl_case_folded_username_preserves_reverify_key() {
+    let (env, admin, contract_id) = setup();
+    flag_user_for_reverify(&env, &admin, &contract_id, "alice");
+
+    advance_days(&env, 61);
+    let reg_before = record_ttl(&env, &contract_id, "alice");
+    let rev_before = reverify_ttl(&env, &contract_id, "alice");
+
+    env.as_contract(&contract_id, || {
+        let usernames = Vec::from_array(&env, [s(&env, "ALICE")]);
+        let extended = TrustBridgeContract::extend_registry_ttl(env.clone(), usernames).unwrap();
+        assert_eq!(extended, 1);
+
+        let pending = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 20).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.get(0).unwrap(), s(&env, "alice"));
+    });
+
+    assert!(record_ttl(&env, &contract_id, "alice") > reg_before);
+    assert_eq!(reverify_ttl(&env, &contract_id, "alice"), rev_before);
+}
+
+/// Failure path 1: empty and oversized batches fail with `InvalidBatchSize` and
+/// leave both `reg` and `pend_rev` TTLs and pending reverify state untouched.
+#[test]
+fn test_extend_registry_ttl_invalid_batches_do_not_drop_or_bump_reverify_keys() {
+    let (env, admin, contract_id) = setup();
+    flag_user_for_reverify(&env, &admin, &contract_id, "alice");
+    advance_days(&env, 61);
+
+    let reg_before = record_ttl(&env, &contract_id, "alice");
+    let rev_before = reverify_ttl(&env, &contract_id, "alice");
+
+    env.as_contract(&contract_id, || {
+        // Empty batch failure
+        let empty: Vec<String> = Vec::new(&env);
+        assert_eq!(
+            TrustBridgeContract::extend_registry_ttl(env.clone(), empty),
+            Err(ContractError::InvalidBatchSize)
+        );
+
+        // Oversized (101) batch failure containing the flagged user first
+        let mut oversized = Vec::new(&env);
+        oversized.push_back(s(&env, "alice"));
+        for i in 0..100 {
+            oversized.push_back(s(&env, &std::format!("ghost{:03}", i)));
+        }
+        assert_eq!(
+            TrustBridgeContract::extend_registry_ttl(env.clone(), oversized),
+            Err(ContractError::InvalidBatchSize)
+        );
+    });
+
+    assert_eq!(record_ttl(&env, &contract_id, "alice"), reg_before);
+    assert_eq!(reverify_ttl(&env, &contract_id, "alice"), rev_before);
+    env.as_contract(&contract_id, || {
+        let pending = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 20).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.get(0).unwrap(), s(&env, "alice"));
+    });
+}
+
+/// Failure path 2: calling `extend_registry_ttl` on an uninitialized contract
+/// fails with `NotInitialized`, and calling it after removing a flagged user
+/// returns `0` without resurrecting `pend_rev`.
+#[test]
+fn test_extend_registry_ttl_uninitialized_and_removed_reverify_record_safety() {
+    // Uninitialized contract fails closed with NotInitialized
+    let raw_env = Env::default();
+    let uninit_id = raw_env.register(TrustBridgeContract, ());
+    raw_env.as_contract(&uninit_id, || {
+        let usernames = Vec::from_array(&raw_env, [s(&raw_env, "alice")]);
+        assert_eq!(
+            TrustBridgeContract::extend_registry_ttl(raw_env.clone(), usernames),
+            Err(ContractError::NotInitialized)
+        );
+    });
+
+    // Removed flagged user returns 0 and never resurrects `pend_rev`
+    let (env, admin, contract_id) = setup();
+    flag_user_for_reverify(&env, &admin, &contract_id, "alice");
+    assert!(has_reverify_key(&env, &contract_id, "alice"));
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::remove(env.clone(), admin.clone(), s(&env, "alice")).unwrap();
+    });
+    assert!(!has_reverify_key(&env, &contract_id, "alice"));
+
+    env.as_contract(&contract_id, || {
+        let usernames = Vec::from_array(&env, [s(&env, "alice")]);
+        let extended = TrustBridgeContract::extend_registry_ttl(env.clone(), usernames).unwrap();
+        assert_eq!(extended, 0, "removed record must return 0");
+        let pending = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 20).unwrap();
+        assert_eq!(pending.len(), 0);
+    });
+    assert!(!has_reverify_key(&env, &contract_id, "alice"));
+}

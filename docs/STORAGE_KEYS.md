@@ -207,7 +207,7 @@ These keys use **tuples** as storage keys, where the first element is a `Symbol`
 | `"chunk"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on read and on write |
 | `"lastact"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write (`set_last_action`) |
 | `"pendrot"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on read and write |
-| `"pend_rev"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write |
+| `"pend_rev"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write (`set_pending_reverify`); untouched (not cleared or probed) by public `extend_registry_ttl` / `storage::extend_record_ttl` (Issue #886) |
 | `"chllng"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write |
 | `"pendrole"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write |
 | `"role_exp"` records | `LEDGERS_PER_DAY * 30` (~30 days) | `LEDGERS_PER_DAY * 90` (~90 days) | Extended on write |
