@@ -2910,7 +2910,10 @@ update their own minimum-version constant and policy-table case.
 
 ### Regeneration checklist
 
-1. Bump `CONTRACT_VERSION` in `src/lib.rs` for any ABI change.
+1. Bump `CONTRACT_VERSION` in `src/lib.rs`, `[package].version` in `Cargo.toml`,
+   and the top versioned heading in `CHANGELOG.md` together. Parity is enforced
+   by `cargo test --test version_parity` and `./scripts/check_version_parity.sh`
+   (`make version-parity-check`).
 2. Deploy, then run `make bindings CONTRACT_ID=...`.
 3. Bump the minimum version in the consuming client's handshake.
 

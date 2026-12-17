@@ -53,7 +53,7 @@ FUTURENET_DRY_RUN ?= false
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
 	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
-	xdr-fixtures diff-test
+	xdr-fixtures diff-test version-parity-check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
@@ -271,6 +271,9 @@ wasm-size: build ## Report release WASM size and check against budget (WASM_SIZE
 		echo "PASS: WASM size is within budget."; \
 	fi
 
+version-parity-check: ## Verify CONTRACT_VERSION, Cargo.toml and CHANGELOG.md agree (Issue #975)
+	./scripts/check_version_parity.sh
+
 error-codes: ## Verify ContractError discriminants agree across enum, golden, and ABI.md (Issue #402)
 	./scripts/check_error_codes.sh
 
@@ -284,7 +287,7 @@ event-topics: ## Verify the indexer's topic table matches src/events.rs (Issue #
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes event-topics event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run full local quality gate
+check: fmt lint error-codes version-parity-check event-topics event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
