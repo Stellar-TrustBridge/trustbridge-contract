@@ -44,7 +44,7 @@ FUTURENET_DRY_RUN ?= false
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
-	bench-update-samples abi storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
+	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
 	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
@@ -235,6 +235,9 @@ docs-check: ## Build rustdoc without opening browser (CI-equivalent)
 
 abi: ## Generate the machine-readable ABI JSON artifact
 	python3 scripts/generate_abi_json.py
+
+abi-entrypoints-golden: ## Refresh docs/abi.json and the public-entrypoint golden after an intentional ABI change
+	python3 scripts/generate_abi_json.py --update-entrypoints-golden
 
 abi-check: ## Fail if docs/abi.json or the public-entrypoint golden is stale (no files written)
 	python3 scripts/generate_abi_json.py --self-test

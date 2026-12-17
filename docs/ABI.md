@@ -127,8 +127,10 @@ attacker cannot suppress their own trace via a failed disable-then-probe).
 public function names and arity taken from `docs/abi.json`. `make abi-check`
 and `tests/abi_entrypoints_golden.rs` fail when an entrypoint is removed,
 renamed, or changes arity. Refresh with
-`python3 scripts/generate_abi_json.py --update-entrypoints-golden` only for an
-intentional public ABI change (Issue #631). See
+`make abi-entrypoints-golden` only for an intentional public ABI change (Issue
+#631). It regenerates `docs/abi.json` and this entrypoint snapshot. For manual
+refreshes, the underlying command is
+`python3 scripts/generate_abi_json.py --update-entrypoints-golden`. See
 [the ABI testdata README](../tests/testdata/abi/README.md).
 
 ### Module-split exports (Issue #771)
@@ -140,8 +142,9 @@ this order:
    Module-internal helpers — including anything `pub(crate)` or referenced as
    `module::helper` — are **not** ABI surfaces and must not appear in
    `docs/abi.json` or the golden.
-2. Regenerate `docs/abi.json` from this file (`make abi`), then refresh the
-   golden with `python3 scripts/generate_abi_json.py --update-entrypoints-golden`.
+2. Refresh the generated ABI and public-entrypoint golden with
+   `make abi-entrypoints-golden`; use it after adding public health-probe or
+   reverify entrypoints.
 3. Run `cargo test --test abi_entrypoints_golden && make abi-check` and review
    the golden diff: only intended `(name, arity)` changes may appear.
 4. Commit `docs/ABI.md`, `docs/abi.json`, the golden, and any `src/lib.rs`

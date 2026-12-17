@@ -2882,6 +2882,73 @@ pub fn repair_index(env: &Env, apply: bool) -> RepairReport {
 }
 
 #[cfg(test)]
+mod address_rotation_storage_tests {
+    use super::*;
+    use crate::TrustBridgeContract;
+    use soroban_sdk::{testutils::Address as _, Address, Env, String};
+
+    fn setup(env: &Env) -> Address {
+        let contract_id = env.register(TrustBridgeContract, ());
+        env.mock_all_auths();
+        env.as_contract(&contract_id, || {
+            TrustBridgeContract::initialize(env.clone(), Address::generate(env)).unwrap();
+        });
+        contract_id
+    }
+
+    fn name(env: &Env, s: &str) -> String {
+        String::from_str(env, s)
+    }
+
+    #[test]
+    fn test_rotation_delay_storage_round_trip() {
+        let env = Env::default();
+        let contract_id = setup(&env);
+        env.as_contract(&contract_id, || {
+            assert_eq!(get_rotation_delay(&env), 0);
+            assert!(!env.storage().instance().has(&ROT_DELAY_KEY));
+
+            set_rotation_delay(&env, 86_400);
+            assert_eq!(get_rotation_delay(&env), 86_400);
+            assert_eq!(
+                env.storage().instance().get(&ROT_DELAY_KEY),
+                Some(86_400)
+            );
+        });
+    }
+
+    #[test]
+    fn test_pending_rotation_storage_round_trip() {
+        let env = Env::default();
+        let contract_id = setup(&env);
+        env.as_contract(&contract_id, || {
+            let octocat = name(&env, "octocat");
+            let incoming = Address::generate(&env);
+            assert!(!has_pending_rotation(&env, &octocat));
+            assert_eq!(get_pending_rotation(&env, &octocat), None);
+
+            let pending = PendingRotation {
+                new_address: incoming.clone(),
+                requested_at: 1_000,
+                executable_at: 87_400,
+            };
+            set_pending_rotation(&env, &octocat, &pending);
+
+            assert!(has_pending_rotation(&env, &octocat));
+            assert_eq!(get_pending_rotation(&env, &octocat), Some(pending));
+
+            remove_pending_rotation(&env, &octocat);
+            assert!(!has_pending_rotation(&env, &octocat));
+            assert_eq!(get_pending_rotation(&env, &octocat), None);
+            assert!(!env
+                .storage()
+                .persistent()
+                .has(&(PENDING_ROT_KEY, canon(&env, &octocat))));
+        });
+    }
+}
+
+#[cfg(test)]
 mod pending_reverify_tests {
     extern crate std;
 
