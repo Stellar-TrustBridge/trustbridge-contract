@@ -297,7 +297,10 @@ The `get_attestation_required()` read (no auth) exposes the current config
 for monitoring and client-side enforcement; `set_attestation_required(caller,
 required)` is admin-only and recorded in `tests/auth_matrix.csv` alongside
 every other setter/getter pair, including an explicit unauthorized-caller
-negative row (Issue #790).
+negative row (Issue #790). A rejected gate change is also an
+`UnauthorizedAttempt` audit entry with `details = "set_attestation_required"`
+when `AuditConfig.log_unauthorized` is enabled; it cannot disable or weaken
+the existing gate. Covered by `tests/audit.rs`.
 
 The flag defaults to `false`, and its admin setter remains available while
 paused. The regular `upgrade` path checks the attestation's hash and expiry;
@@ -1788,7 +1791,7 @@ is being tested before it is used.
 All public entry points that return `NotAuthorized` are covered:
 
 `emergency_pause`, `stage_wasm`, `clear_staged`, `set_upgrade_threshold`,
-`propose_multisig_upgrade`, `approve_upgrade`, `execute_upgrade`,
+`set_attestation_required`, `propose_multisig_upgrade`, `approve_upgrade`, `execute_upgrade`,
 `cancel_upgrade_proposal`, `config_verification`, `set_audit_config`,
 `batch_remove`, `propose_batch_remove`, `execute_batch_remove`,
 `cancel_batch_remove`, `verify`, `revoke_verification`,

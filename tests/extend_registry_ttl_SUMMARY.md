@@ -17,7 +17,7 @@ Before Issue #301:
 
 ### Test Suite (`tests/extend_registry_ttl.rs`)
 
-**25 dedicated tests** across 9 categories:
+**26 dedicated tests** across 9 categories:
 
 #### 1. Happy Path Tests (6 tests)
 - ✅ Single registered username
@@ -216,7 +216,7 @@ if extended == usernames.len() {
 
 ## Success Criteria (Issue #301)
 
-✅ **Dedicated tests:** 25 tests covering all paths  
+✅ **Dedicated tests:** 26 tests covering all paths  
 ✅ **Happy extend:** Multiple positive path tests  
 ✅ **Oversize:** Over-limit batch rejected with InvalidBatchSize  
 ✅ **Unauthorized:** Confirmed permissionless (intentional)  

@@ -420,6 +420,55 @@ fn test_extend_registry_ttl_case_folded_username() {
     });
 }
 
+/// Extending registry rent must leave a pending reverify key untouched.
+/// Rent extension is scoped to the record key and must not clear or rewrite
+/// the advisory re-verification state for the same canonical username.
+#[test]
+fn test_extend_registry_ttl_preserves_pending_reverify_key() {
+    let (env, _admin, contract_id) = setup();
+    let user = Address::generate(&env);
+
+    register_user(&env, &contract_id, "Alice", &user);
+
+    env.as_contract(&contract_id, || {
+        let key = (
+            soroban_sdk::symbol_short!("pend_rev"),
+            s(&env, "alice"),
+        );
+        env.storage().persistent().set(&key, &true);
+    });
+
+    assert!(TrustBridgeContract::get_pending_reverify(
+        env.clone(),
+        0,
+        100
+    )
+    .unwrap()
+    .contains(&s(&env, "alice")));
+
+    env.as_contract(&contract_id, || {
+        let usernames = Vec::from_array(&env, [s(&env, "alice")]);
+        let extended = TrustBridgeContract::extend_registry_ttl(env.clone(), usernames).unwrap();
+        assert_eq!(extended, 1);
+    });
+
+    env.as_contract(&contract_id, || {
+        assert!(
+            env.storage().persistent().has(&(
+                soroban_sdk::symbol_short!("pend_rev"),
+                s(&env, "alice"),
+            )),
+            "TTL extension must not remove PENDING_REVERIFY_KEY"
+        );
+        assert!(
+            TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100)
+                .unwrap()
+                .contains(&s(&env, "alice")),
+            "the canonical reverify queue entry must survive TTL extension"
+        );
+    });
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // § Error Code Validation
 // ═══════════════════════════════════════════════════════════════════════════
@@ -562,7 +611,7 @@ fn test_extend_registry_ttl_coverage_complete() {
     // This is a documentation test. If it compiles and runs, all test
     // categories exist.
 
-    const EXPECTED_TEST_COUNT: usize = 25;
+    const EXPECTED_TEST_COUNT: usize = 26;
 
     // The real validation is in each individual test. This documents the scope.
     const {
