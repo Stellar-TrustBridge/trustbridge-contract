@@ -1325,7 +1325,7 @@ none) while more remain. Advance `offset` by `limit` until it reaches
 page. A name drops out once `verify` / `batch_verify` /
 `verify_with_oracle_proof` or `remove` clears its flag; `rename` moves the flag
 to the new name. The flag is set on address change for a verified record
-(`register`, `register_sponsored`, `execute_rotation`); a successful verify
+(`register`, `register_sponsored`, `execute_address_rotation`); a successful verify
 removes the `"pend_rev"` storage key rather than writing `false`. Failed or
 unauthorized verifies leave it set. Flagged usernames remain fully exportable:
 the flag is advisory for Wave re-verification queues, **not** an export/attestation
@@ -3261,6 +3261,15 @@ challenge is active. Emits `ChallengeStartedEvent`.
   protection is structural: the challenge record is deleted, so subsequent
   `complete_challenge` or `cancel_challenge` calls fail with `NoChallengeActive`
   before attempting any state mutation
+
+**Pending re-verification interaction:** A verified address change sets the
+pending-reverify flag and clears verification. Starting or cancelling a
+challenge does not change that flag: cancellation preserves it because the
+registration remains. Completing a challenge removes the registration and
+clears its pending-reverify flag, so the username no longer appears in
+`get_pending_reverify`. This is covered by
+`tests/challenge.rs::test_cancel_challenge_preserves_pending_reverify_after_address_change`
+and `tests/challenge.rs::test_complete_challenge_clears_pending_reverify_after_address_change`.
 
 Covered by `tests/challenge.rs`: `test_consumed_challenge_cannot_be_reused_via_complete`,
 `test_consumed_challenge_cannot_be_reused_via_cancel`,

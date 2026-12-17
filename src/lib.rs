@@ -4734,7 +4734,6 @@ impl TrustBridgeContract {
         remove_record(&env, &github_username);
         remove_from_index(&env, &github_username);
         clear_pending_reverify(&env, &github_username);
-        clear_pending_reverify(&env, &github_username);
         set_count(&env, get_count(&env).saturating_sub(1));
         if record.verified {
             set_verified_count(&env, storage_get_verified_count(&env).saturating_sub(1));

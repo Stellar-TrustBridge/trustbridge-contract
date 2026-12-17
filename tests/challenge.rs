@@ -58,6 +58,41 @@ fn start_challenge(env: &Env, contract_id: &Address, admin: &Address, name: &str
     });
 }
 
+fn register_verified_then_change_address(
+    env: &Env,
+    contract_id: &Address,
+    admin: &Address,
+    user: &Address,
+    name: &str,
+) -> Address {
+    register(env, contract_id, user, name);
+
+    env.mock_all_auths();
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::verify(env.clone(), admin.clone(), username(env, name)).unwrap();
+    });
+
+    let new_address = Address::generate(env);
+    env.mock_all_auths();
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::register(
+            env.clone(),
+            username(env, name),
+            new_address.clone(),
+            Vec::new(env),
+        )
+        .unwrap();
+    });
+
+    new_address
+}
+
+fn pending_reverify(env: &Env, contract_id: &Address) -> Vec<String> {
+    env.as_contract(contract_id, || {
+        TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100).unwrap()
+    })
+}
+
 /// True when the contract emitted an event whose first topic (the event-type
 /// symbol) equals `symbol` — e.g. `"challenge_started_event"`.
 fn has_event(env: &Env, contract_id: &Address, symbol: Symbol) -> bool {
@@ -308,6 +343,69 @@ fn test_complete_challenge_decrements_total_and_verified() {
         );
         assert_eq!(TrustBridgeContract::get_verified_count(env.clone()), 0);
     });
+}
+
+#[test]
+fn test_cancel_challenge_preserves_pending_reverify_after_address_change() {
+    let (env, admin, user, contract_id) = setup();
+    let new_address =
+        register_verified_then_change_address(&env, &contract_id, &admin, &user, "octocat");
+    let expected_pending = Vec::from_array(&env, [username(&env, "octocat")]);
+
+    assert_eq!(pending_reverify(&env, &contract_id), expected_pending);
+    start_challenge(&env, &contract_id, &admin, "octocat");
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::cancel_challenge(
+            env.clone(),
+            admin.clone(),
+            username(&env, "octocat"),
+        )
+        .unwrap();
+    });
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::get_address(env.clone(), username(&env, "octocat")),
+            Some(new_address)
+        );
+        assert_eq!(TrustBridgeContract::get_stats(env.clone()).verified, 0);
+    });
+    assert_eq!(pending_reverify(&env, &contract_id), expected_pending);
+}
+
+#[test]
+fn test_complete_challenge_clears_pending_reverify_after_address_change() {
+    let (env, admin, user, contract_id) = setup();
+    register_verified_then_change_address(&env, &contract_id, &admin, &user, "octocat");
+    assert_eq!(
+        pending_reverify(&env, &contract_id),
+        Vec::from_array(&env, [username(&env, "octocat")])
+    );
+
+    let started = env.ledger().timestamp();
+    start_challenge(&env, &contract_id, &admin, "octocat");
+    env.ledger()
+        .set_timestamp(started.saturating_add(DEFAULT_CHALLENGE_DELAY_SECS + 1));
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::complete_challenge(
+            env.clone(),
+            admin.clone(),
+            username(&env, "octocat"),
+        )
+        .unwrap();
+    });
+
+    env.as_contract(&contract_id, || {
+        assert!(
+            TrustBridgeContract::get_address(env.clone(), username(&env, "octocat")).is_none()
+        );
+        assert_eq!(TrustBridgeContract::get_stats(env.clone()).total, 0);
+    });
+    assert!(pending_reverify(&env, &contract_id).is_empty());
 }
 
 // ── Cancel path ───────────────────────────────────────────────────────────────
