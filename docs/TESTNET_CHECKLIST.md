@@ -151,6 +151,34 @@ Before sharing a testnet deployment, confirm the full registry lifecycle. Run ev
     make invoke-lookup GITHUB_USER=testuser SOURCE=deployer CONTRACT_ID=$CONTRACT_ID
     ```
 
+14. **Gate Wave demos on the pending reverify queue.** Run this read-only scan
+    on the testnet contract before each demo:
+    ```bash
+    stellar contract invoke --id $CONTRACT_ID --network testnet --source $SOURCE --send=no -- get_stats
+    stellar contract invoke --id $CONTRACT_ID --network testnet --source $SOURCE --send=no -- get_health_probes
+    stellar contract invoke --id $CONTRACT_ID --network testnet --source $SOURCE --send=no -- get_pending_reverify --offset 0 --limit 100
+    # After paging every offset, run get_health_probes again and compare index_gen.
+    stellar contract invoke --id $CONTRACT_ID --network testnet --source $SOURCE --send=no -- get_health_probes
+    ```
+    Read `total` from `get_stats`, then repeat the `get_pending_reverify`
+    command at offsets `100`, `200`, and so on until the offset is at least
+    `total`. A page may be empty while later pages still contain names; only
+    treat the queue as empty when every page in the scan is empty. The page
+    limit cannot exceed `100`.
+
+    Avoid registry or verification writes during the scan. Compare
+    `index_gen` from `get_health_probes` before and after paging; if it changed,
+    restart from offset `0`. Since pending flags can also change without an
+    `index_gen` change, repeat the scan after any concurrent verification,
+    address change, rename, or removal. Do not treat a failed query (including
+    `NotInitialized`) as an empty queue.
+
+    If usernames are returned, either complete their re-verification before
+    the demo and rerun the scan, or record the pending names and their status
+    in the demo briefing. Explain that they still need re-verification; do not
+    present them as verified. See [ABI.md](./ABI.md#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror)
+    for endpoint semantics.
+
 ## Optional CI live smoke
 
 The repository has an opt-in GitHub Actions job for checking Stellar RPC and
