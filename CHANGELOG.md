@@ -5,11 +5,17 @@ version exposed by `version()` and follow semantic versioning: major for
 breaking changes, minor for additive interface changes, and patch for
 compatible corrections.
 
-## [1.2.0] - Unreleased
+## [1.1.0] - 2026-09-26
 
 ### Added
 
 - Added `get_address_if_verified` to the public ABI for secure CI payouts (see [get_address_if_verified](docs/ABI.md#get_address_if_verifiedgithub_username-string---resultcontributorrecord-contracterror)).
+- Added `batch_verify` to the public contract interface. Clients should gate
+    this call on `is_compatible(1, 1, 0)` when older deployments are supported.
+- New instances now initialize and report contract version `1.1.0`.
+- Added `CONTRACT_VERSION` parity checks against `Cargo.toml` and the top
+  `CHANGELOG.md` heading so releases cannot ship with a stale on-chain version
+  (Issue #975).
 - Added verifier allowlist management (`add_verifier`, `remove_verifier`, `get_verifiers`, `is_active_verifier`, `verifier_slots_remaining`, `prune_expired_verifiers`).
 - Added role-grant timelock lifecycle functions (`activate_role`, `cancel_role_grant`).
 - Added oracle-proof verification: `set_oracle_allowlist`, `get_oracle_allowlist`, and `verify_with_oracle_proof` (see [verify_with_oracle_proof](docs/ABI.md#verify_with_oracle_proofgithub_username-string-proof-oracleproof---result-contracterror)).
@@ -30,14 +36,6 @@ compatible corrections.
 - Added new error codes `VerifierAllowlistFull` (31), `VerifierNotAllowlisted` (32), `VerifierExpiryInPast` (33), `NoPendingRoleGrant` (34), `RoleGrantNotReady` (35), `ProvenanceMissing` (36), and `ProvenanceMismatch` (37).
 - **`docs/ABI.md` AuditConfig section**: corrected field list to match `src/audit.rs` exactly. Previous docs listed non-existent fields (`retention_epochs`, `max_events_per_epoch`, `require_actor`); actual fields are `enabled`, `max_events`, `log_unauthorized`. Added `AuditEventType` code table and entry-point reference (Issue #412).
 - **`scripts/event_indexer.sh`**: added `audit_config_changed_event|audit_config_changed|audit` row to `TOPIC_TABLE` so the indexer classifies the new event instead of labelling it `unknown`.
-
-## [1.1.0] - 2026-09-26
-
-### Added
-
-- Added `batch_verify` to the public contract interface. Clients should gate
-    this call on `is_compatible(1, 1, 0)` when older deployments are supported.
-- New instances now initialize and report contract version `1.1.0`.
 
 ## [1.0.0] - 2026-08-28
 

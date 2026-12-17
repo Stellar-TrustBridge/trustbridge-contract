@@ -54,6 +54,9 @@ jobs:
         uses: actions/checkout@v4
 
       # Same scripts as `make error-codes` / `make event-topics`.
+      - name: Check version parity
+        run: ./scripts/check_version_parity.sh
+
       - name: Check error codes
         run: ./scripts/check_error_codes.sh
 

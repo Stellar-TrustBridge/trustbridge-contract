@@ -41,6 +41,7 @@
 #![cfg(test)]
 
 use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
+use trustbridge_contract::utils::calculate_verification_percentage;
 use trustbridge_contract::{ContractError, TrustBridgeContract};
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -439,5 +440,38 @@ fn proof_ever_verified_is_monotonic() {
         ever_verified_count(&env, &cid),
         last_ever,
         "P8: remove must not change ever_verified"
+    );
+}
+
+// ─── Percentage helper derived from stats counters (Issue #978) ──────────────
+
+/// **P9** — The percentage helper derived from `get_stats()` counters stays
+/// in `0..=100`, returns 0 for an empty registry (no division by zero), and
+/// clamps oversized/overflowing inputs without panicking.
+#[test]
+fn proof_percentage_from_stats_is_zero_total_safe_and_clamped() {
+    let (env, admin, user, cid) = setup();
+
+    // Empty registry: total = verified = 0.
+    let (total, verified) = stats(&env, &cid);
+    assert_eq!((total, verified), (0, 0));
+    assert_eq!(calculate_verification_percentage(verified, total), 0);
+    assert_eq!(calculate_verification_percentage(u32::MAX, 0), 0);
+
+    // Populated registry: verified == total -> 100%.
+    register(&env, &cid, &user, "zara");
+    verify(&env, &cid, &admin, "zara");
+    let (total, verified) = stats(&env, &cid);
+    assert_eq!((total, verified), (1, 1));
+    assert_eq!(calculate_verification_percentage(verified, total), 100);
+
+    // Failure/extreme inputs dashboards might pass: verified > total is
+    // clamped to 100, and u32::MAX-sized values do not overflow.
+    assert_eq!(calculate_verification_percentage(150, 100), 100);
+    assert_eq!(calculate_verification_percentage(u32::MAX, 1), 100);
+    assert_eq!(calculate_verification_percentage(u32::MAX, u32::MAX), 100);
+    assert_eq!(
+        calculate_verification_percentage(u32::MAX / 2, u32::MAX),
+        50
     );
 }

@@ -260,7 +260,10 @@ must bump `schema_version`, update the checker, and update
 ### BatchSummary
 
 Returned by `batch_verify` and `batch_remove`. `success_rate` is an integer
-percentage (`0` when `total == 0`).
+percentage clamped to `0..=100`: `0` when `total == 0`, `100` when
+`successful >= total`, otherwise rounded half-up
+(`calculate_verification_percentage` semantics in
+[CONTRACT_HEALTH.md](CONTRACT_HEALTH.md#verification-percentage-semantics-issue-978)).
 
 Helper semantics (Rust `BatchSummary` methods, not ABI fields) are pinned by
 `src/batch.rs` tests and consumed by operator tooling:
@@ -2969,6 +2972,22 @@ tests in `src/version.rs` fail if either constant drifts:
 | `batch_verify` | `BATCH_VERIFY_MIN_VERSION` | `1.1.0` |
 | Cross-contract read surface | `CROSS_CONTRACT_READ_MIN_VERSION` | `1.0.0` |
 
+Gate boundary behavior (`supports_batch_verify` /
+`supports_cross_contract_reads`, pinned by unit tests in `src/version.rs`):
+
+| Gate | Just below minimum | At minimum | Just above minimum |
+|---|---:|---:|---:|
+| `batch_verify` (`1.1.0`) | `1.0.9` → `false` | `1.1.0` → `true` | `1.1.1` / `1.2.0` → `true` |
+| Cross-contract reads (`1.0.0`) | `0.9.9` → `false` | `1.0.0` → `true` | `1.0.1` / `1.1.0` → `true` |
+
+Major-version incompatibility overrides minor/patch ordering: a deployed
+version with a lower major returns `false` even if its minor/patch exceed the
+gate (`0.99.99` fails both gates), while a higher major satisfies a lower-major
+minimum at `x.0.0` (`2.0.0` passes both gates). Tests:
+`batch_verify_gate_covers_just_below_at_and_above_minimum`,
+`cross_contract_read_gate_covers_just_below_at_and_above_minimum`, and
+`feature_gates_reject_major_version_incompatibility` in `src/version.rs`.
+
 Compatibility is a version-order gate, not permission to make a breaking ABI
 change without review. Any breaking change requires a major `CONTRACT_VERSION`
 bump, an explicit migration story, and updated consumer minimums. Additive
@@ -2977,7 +2996,10 @@ update their own minimum-version constant and policy-table case.
 
 ### Regeneration checklist
 
-1. Bump `CONTRACT_VERSION` in `src/lib.rs` for any ABI change.
+1. Bump `CONTRACT_VERSION` in `src/lib.rs`, `[package].version` in `Cargo.toml`,
+   and the top versioned heading in `CHANGELOG.md` together. Parity is enforced
+   by `cargo test --test version_parity` and `./scripts/check_version_parity.sh`
+   (`make version-parity-check`).
 2. Deploy, then run `make bindings CONTRACT_ID=...`.
 3. Bump the minimum version in the consuming client's handshake.
 

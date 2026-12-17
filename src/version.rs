@@ -126,21 +126,36 @@ impl Version {
     }
 
     /// Get the next patch version (for hot fixes).
-    #[must_use]
-    pub fn bump_patch(&self) -> Version {
-        Version::new(self.major, self.minor, self.patch + 1)
+    ///
+    /// Returns `InvalidVersion` instead of wrapping when `patch` is `u32::MAX`.
+    pub fn bump_patch(&self) -> Result<Version, crate::error::ContractError> {
+        let patch = self
+            .patch
+            .checked_add(1)
+            .ok_or(crate::error::ContractError::InvalidVersion)?;
+        Ok(Version::new(self.major, self.minor, patch))
     }
 
     /// Get the next minor version (for features).
-    #[must_use]
-    pub fn bump_minor(&self) -> Version {
-        Version::new(self.major, self.minor + 1, 0)
+    ///
+    /// Returns `InvalidVersion` instead of wrapping when `minor` is `u32::MAX`.
+    pub fn bump_minor(&self) -> Result<Version, crate::error::ContractError> {
+        let minor = self
+            .minor
+            .checked_add(1)
+            .ok_or(crate::error::ContractError::InvalidVersion)?;
+        Ok(Version::new(self.major, minor, 0))
     }
 
     /// Get the next major version (for breaking changes).
-    #[must_use]
-    pub fn bump_major(&self) -> Version {
-        Version::new(self.major + 1, 0, 0)
+    ///
+    /// Returns `InvalidVersion` instead of wrapping when `major` is `u32::MAX`.
+    pub fn bump_major(&self) -> Result<Version, crate::error::ContractError> {
+        let major = self
+            .major
+            .checked_add(1)
+            .ok_or(crate::error::ContractError::InvalidVersion)?;
+        Ok(Version::new(major, 0, 0))
     }
 }
 
@@ -299,12 +314,146 @@ mod tests {
     }
 
     #[test]
+    fn batch_verify_gate_covers_just_below_at_and_above_minimum() {
+        assert_eq!(BATCH_VERIFY_MIN_VERSION, Version::new(1, 1, 0));
+
+        let below = Version::new(1, 0, 9);
+        let at = Version::new(1, 1, 0);
+        let above_patch = Version::new(1, 1, 1);
+        let above_minor = Version::new(1, 2, 0);
+
+        assert!(!below.supports_batch_verify(), "1.0.9 is below 1.1.0");
+        assert!(at.supports_batch_verify(), "1.1.0 is exactly at the gate");
+        assert!(above_patch.supports_batch_verify(), "1.1.1 is above 1.1.0");
+        assert!(above_minor.supports_batch_verify(), "1.2.0 is above 1.1.0");
+
+        assert!(!below.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(at.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(above_patch.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert_eq!(
+            at.is_compatible_with(BATCH_VERIFY_MIN_VERSION),
+            at.supports_batch_verify()
+        );
+    }
+
+    #[test]
+    fn cross_contract_read_gate_covers_just_below_at_and_above_minimum() {
+        assert_eq!(CROSS_CONTRACT_READ_MIN_VERSION, Version::new(1, 0, 0));
+
+        let below = Version::new(0, 9, 9);
+        let at = Version::new(1, 0, 0);
+        let above_patch = Version::new(1, 0, 1);
+        let above_minor = Version::new(1, 1, 0);
+
+        assert!(
+            !below.supports_cross_contract_reads(),
+            "0.9.9 is below 1.0.0"
+        );
+        assert!(
+            at.supports_cross_contract_reads(),
+            "1.0.0 is exactly at the gate"
+        );
+        assert!(
+            above_patch.supports_cross_contract_reads(),
+            "1.0.1 is above 1.0.0"
+        );
+        assert!(
+            above_minor.supports_cross_contract_reads(),
+            "1.1.0 is above 1.0.0"
+        );
+
+        assert!(!below.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(at.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(above_patch.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert_eq!(
+            at.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION),
+            at.supports_cross_contract_reads()
+        );
+    }
+
+    #[test]
+    fn feature_gates_reject_major_version_incompatibility() {
+        // A lower major is rejected even when its minor/patch are far above
+        // the gate's minimum.
+        let lower_major = Version::new(0, 99, 99);
+        assert!(!lower_major.is_compatible_with(Version::new(1, 0, 0)));
+        assert!(!lower_major.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(!lower_major.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(!lower_major.supports_batch_verify());
+        assert!(!lower_major.supports_cross_contract_reads());
+
+        // A higher major satisfies a lower-major minimum at x.0.0.
+        let higher_major = Version::new(2, 0, 0);
+        assert!(higher_major.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(higher_major.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(higher_major.supports_batch_verify());
+        assert!(higher_major.supports_cross_contract_reads());
+
+        // Same-major ordering compares minor before patch.
+        assert!(!Version::new(1, 0, 99).is_compatible_with(Version::new(1, 1, 0)));
+        assert!(Version::new(1, 1, 0).is_compatible_with(Version::new(1, 0, 99)));
+    }
+
+    #[test]
     fn test_version_bumps() {
         let v1_2_3 = Version::new(1, 2, 3);
 
-        assert_eq!(v1_2_3.bump_patch(), Version::new(1, 2, 4));
-        assert_eq!(v1_2_3.bump_minor(), Version::new(1, 3, 0));
-        assert_eq!(v1_2_3.bump_major(), Version::new(2, 0, 0));
+        assert_eq!(v1_2_3.bump_patch(), Ok(Version::new(1, 2, 4)));
+        assert_eq!(v1_2_3.bump_minor(), Ok(Version::new(1, 3, 0)));
+        assert_eq!(v1_2_3.bump_major(), Ok(Version::new(2, 0, 0)));
+    }
+
+    #[test]
+    fn test_version_bumps_reset_lower_components() {
+        assert_eq!(
+            Version::new(1, 2, u32::MAX - 1).bump_patch(),
+            Ok(Version::new(1, 2, u32::MAX))
+        );
+        assert_eq!(
+            Version::new(1, 2, 99).bump_minor(),
+            Ok(Version::new(1, 3, 0))
+        );
+        assert_eq!(
+            Version::new(1, 99, 99).bump_major(),
+            Ok(Version::new(2, 0, 0))
+        );
+    }
+
+    #[test]
+    fn test_version_bumps_overflow_returns_invalid_version() {
+        use crate::error::ContractError;
+
+        assert_eq!(
+            Version::new(u32::MAX, 0, 0).bump_major(),
+            Err(ContractError::InvalidVersion),
+            "bump_major must reject u32::MAX instead of wrapping to 0"
+        );
+        assert_eq!(
+            Version::new(1, u32::MAX, 7).bump_minor(),
+            Err(ContractError::InvalidVersion),
+            "bump_minor must reject u32::MAX instead of wrapping to 0"
+        );
+        assert_eq!(
+            Version::new(1, 2, u32::MAX).bump_patch(),
+            Err(ContractError::InvalidVersion),
+            "bump_patch must reject u32::MAX instead of wrapping to 0"
+        );
+    }
+
+    #[test]
+    fn test_version_tuple_roundtrip_extremes_and_v1_0_0() {
+        for v in [
+            Version::new(0, 0, 0),
+            Version::new(1, 0, 0),
+            Version::new(1, 1, 0),
+            Version::new(u32::MAX, u32::MAX, u32::MAX),
+        ] {
+            assert_eq!(Version::from_tuple(v.to_tuple()), v);
+            assert_eq!(v.to_tuple(), (v.major, v.minor, v.patch));
+        }
+        assert_eq!(Version::v1_0_0(), Version::new(1, 0, 0));
+        assert_eq!(Version::v1_0_0().to_tuple(), (1, 0, 0));
+        assert_eq!(Version::from_tuple((1, 0, 0)), Version::v1_0_0());
     }
 
     #[test]
@@ -426,7 +575,7 @@ mod tests {
     #[test]
     fn gate_major_bump_is_flagged_as_breaking() {
         let current = Version::new(1, 4, 2);
-        let target = current.bump_major();
+        let target = current.bump_major().unwrap();
 
         let info = CompatibilityInfo::for_upgrade(current, target);
         assert!(info.breaking_changes);
@@ -437,11 +586,11 @@ mod tests {
     fn gate_minor_and_patch_bumps_are_not_breaking() {
         let current = Version::new(1, 4, 2);
 
-        let minor = CompatibilityInfo::for_upgrade(current, current.bump_minor());
+        let minor = CompatibilityInfo::for_upgrade(current, current.bump_minor().unwrap());
         assert!(!minor.breaking_changes);
         assert!(minor.data_migration_required);
 
-        let patch = CompatibilityInfo::for_upgrade(current, current.bump_patch());
+        let patch = CompatibilityInfo::for_upgrade(current, current.bump_patch().unwrap());
         assert!(!patch.breaking_changes);
         assert!(!patch.data_migration_required);
     }
