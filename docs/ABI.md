@@ -256,7 +256,22 @@ must bump `schema_version`, update the checker, and update
 
 ### BatchSummary
 
-Returned by `batch_verify`. `success_rate` is an integer percentage.
+Returned by `batch_verify` and `batch_remove`. `success_rate` is an integer
+percentage (`0` when `total == 0`).
+
+Helper semantics (Rust `BatchSummary` methods, not ABI fields) are pinned by
+`src/batch.rs` tests and consumed by operator tooling:
+
+- `all_successful()` — `true` only when `total > 0` and `failed == 0`. An empty
+  batch (`total == 0`) is **not** all-successful: no work ran, so scripts must
+  not treat an empty result as success.
+- `any_successful()` — `true` when `successful > 0`; `false` for empty and
+  all-failed batches.
+
+Contract batch entry points reject an empty `usernames` list with
+`InvalidBatchSize` (code 14) before returning a summary, so an empty batch is
+not a contract result; the helper semantics still guard callers that construct
+summaries directly.
 
 ```rust
 struct BatchSummary {
@@ -2762,6 +2777,11 @@ struct BatchSummary {
     success_rate: u32 // integer percentage (0–100)
 }
 ```
+
+`all_successful()` is `true` only for a non-empty batch with `failed == 0`;
+`any_successful()` is `true` only when at least one item succeeded (both are
+`false` for an empty summary). Empty batch requests are rejected with
+`InvalidBatchSize` before this summary is constructed.
 
 **Since:** Issue #205. The function signature in the WASM ABI changed from
 `() -> void` to `() -> BatchSummary`. Clients compiled against the old
