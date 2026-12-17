@@ -1,0 +1,130 @@
+{
+  "description": "Known-answer Merkle export fixture (Issue #981): pages with 0, 1, 2, 3, 4, and 8 records.",
+  "pages": [
+    {
+      "cursor": null,
+      "records": [],
+      "merkle_root": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "cursor": "n=1",
+      "records": [
+        {
+          "github_username": "alice",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": true
+        }
+      ],
+      "merkle_root": "03f5777f71952d65b384a30ee2a389996eec0c5411882fab4b825dbd45ba34f1"
+    },
+    {
+      "cursor": "n=2",
+      "records": [
+        {
+          "github_username": "alice",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": true
+        },
+        {
+          "github_username": "bob",
+          "stellar_address": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+          "verified": false
+        }
+      ],
+      "merkle_root": "cfce7da2949f4500f6e0a27573691375b90db78af71361e75896e76397ca66c7"
+    },
+    {
+      "cursor": "n=3",
+      "records": [
+        {
+          "github_username": "alice",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": true
+        },
+        {
+          "github_username": "bob",
+          "stellar_address": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+          "verified": false
+        },
+        {
+          "github_username": "carol",
+          "stellar_address": "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+          "verified": true
+        }
+      ],
+      "merkle_root": "81074a96376e707644a2042a2fb47bceb61f9f572b42fa9f92ce2817e6f873b0"
+    },
+    {
+      "cursor": "n=4",
+      "records": [
+        {
+          "github_username": "alice",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": true
+        },
+        {
+          "github_username": "bob",
+          "stellar_address": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+          "verified": false
+        },
+        {
+          "github_username": "carol",
+          "stellar_address": "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+          "verified": true
+        },
+        {
+          "github_username": "dave",
+          "stellar_address": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+          "verified": false
+        }
+      ],
+      "merkle_root": "905a41d5645046ed4533e7fe303d6d3cbc58a741e4e1ce7381bfb70d619d3a82"
+    },
+    {
+      "cursor": "n=8",
+      "records": [
+        {
+          "github_username": "alice",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": true
+        },
+        {
+          "github_username": "bob",
+          "stellar_address": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+          "verified": false
+        },
+        {
+          "github_username": "carol",
+          "stellar_address": "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+          "verified": true
+        },
+        {
+          "github_username": "dave",
+          "stellar_address": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+          "verified": false
+        },
+        {
+          "github_username": "erin",
+          "stellar_address": "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA",
+          "verified": false
+        },
+        {
+          "github_username": "frank",
+          "stellar_address": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+          "verified": true
+        },
+        {
+          "github_username": "grace",
+          "stellar_address": "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+          "verified": false
+        },
+        {
+          "github_username": "heidi",
+          "stellar_address": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+          "verified": true
+        }
+      ],
+      "merkle_root": "f5d49f1aca7dad3ab7fa932688d724f93373a5a62ffe8e154e601e965b0b35f7"
+    }
+  ]
+}

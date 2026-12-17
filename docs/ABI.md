@@ -259,7 +259,22 @@ must bump `schema_version`, update the checker, and update
 
 ### BatchSummary
 
-Returned by `batch_verify`. `success_rate` is an integer percentage.
+Returned by `batch_verify` and `batch_remove`. `success_rate` is an integer
+percentage (`0` when `total == 0`).
+
+Helper semantics (Rust `BatchSummary` methods, not ABI fields) are pinned by
+`src/batch.rs` tests and consumed by operator tooling:
+
+- `all_successful()` — `true` only when `total > 0` and `failed == 0`. An empty
+  batch (`total == 0`) is **not** all-successful: no work ran, so scripts must
+  not treat an empty result as success.
+- `any_successful()` — `true` when `successful > 0`; `false` for empty and
+  all-failed batches.
+
+Contract batch entry points reject an empty `usernames` list with
+`InvalidBatchSize` (code 14) before returning a summary, so an empty batch is
+not a contract result; the helper semantics still guard callers that construct
+summaries directly.
 
 ```rust
 struct BatchSummary {
@@ -1229,6 +1244,22 @@ fields and a sibling-hash path, like any standard Merkle proof. See
 `tests/merkle_export.rs` for a worked inclusion proof (built independently of
 the contract's own tree code) that verifies for a member and fails for a
 non-member.
+
+#### Known-answer vectors and offline script parity (Issue #981)
+
+Fixed known-answer vectors in `src/merkle.rs` cover `empty_root`, `root_of`,
+and `root_of_records` for 0, 1, 2, 3, 4, and 8 leaves (including odd-leaf
+promotion). The committed fixture `tests/testdata/merkle_known_vectors.json`
+uses the same six page sizes and golden records;
+`scripts/verify_merkle_export.py` recomputes each page root from the fixture's
+records and checks it against the captured `merkle_root`.
+`tests/merkle_export.rs` runs that script against the fixture and asserts the
+independent Rust implementation produces the same roots.
+
+Reproduce:
+`python3 scripts/verify_merkle_export.py tests/testdata/merkle_known_vectors.json`
+(expected output: `Verified 6 page(s), 18 record(s): Merkle roots match`) and
+`cargo test --test merkle_export`.
 
 #### Cross-page Merkle root stability (Issue #619)
 
@@ -2766,6 +2797,11 @@ struct BatchSummary {
     success_rate: u32 // integer percentage (0–100)
 }
 ```
+
+`all_successful()` is `true` only for a non-empty batch with `failed == 0`;
+`any_successful()` is `true` only when at least one item succeeded (both are
+`false` for an empty summary). Empty batch requests are rejected with
+`InvalidBatchSize` before this summary is constructed.
 
 **Since:** Issue #205. The function signature in the WASM ABI changed from
 `() -> void` to `() -> BatchSummary`. Clients compiled against the old

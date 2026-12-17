@@ -211,11 +211,89 @@ mod tests {
         }
     }
 
+    fn hash_from_hex(env: &Env, hex: &str) -> BytesN<32> {
+        let bytes = core::array::from_fn(|index| {
+            u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap()
+        });
+        BytesN::from_array(env, &bytes)
+    }
+
+    const KNOWN_ADMIN: &str = "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H";
+    const KNOWN_ALICE: &str = "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA";
+    const KNOWN_BOB: &str = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+    const KNOWN_CAROL: &str = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
+
     #[test]
     fn test_empty_page_root_is_all_zero() {
         let env = Env::default();
         let leaves: Vec<BytesN<32>> = Vec::new(&env);
         assert_eq!(root_of(&env, &leaves), empty_root(&env));
+    }
+
+    /// Fixed known-answer vectors for `empty_root`, `root_of`, and
+    /// `root_of_records` across 0, 1, 2, 3, 4, and 8 (2^n) leaves.
+    #[test]
+    fn test_known_answer_vectors_zero_through_power_of_two_leaves() {
+        let env = Env::default();
+        let counts = [0usize, 1, 2, 3, 4, 8];
+
+        let expected_empty =
+            "0000000000000000000000000000000000000000000000000000000000000000";
+        assert_eq!(empty_root(&env), hash_from_hex(&env, expected_empty));
+
+        let synthetic_leaves: [BytesN<32>; 8] = core::array::from_fn(|index| {
+            BytesN::from_array(&env, &[(index as u8) + 1; 32])
+        });
+        let expected_root_of = [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0101010101010101010101010101010101010101010101010101010101010101",
+            "74fdd4a7cc3d10957d64224f0ad32e7d598e4b604c21254b5220410659265185",
+            "b2b8544a56ca96f3f31b6ae1b31715e1a668805511f32ea216c59e13b483a308",
+            "f8a00d6d72ac7be7f7004317744a15e3e159983e0515b3bf6047111d1e892c31",
+            "37f805f9892ca41fa040ceb0c15ef115f50536460f1705149d7d8a390952878b",
+        ];
+        for (count, expected) in counts.iter().zip(expected_root_of.iter()) {
+            let mut leaves: Vec<BytesN<32>> = Vec::new(&env);
+            for index in 0..*count {
+                leaves.push_back(synthetic_leaves[index].clone());
+            }
+            assert_eq!(
+                root_of(&env, &leaves),
+                hash_from_hex(&env, expected),
+                "root_of known-answer vector mismatch for {count} leaves"
+            );
+        }
+
+        let users = [
+            ("alice", KNOWN_ALICE, true),
+            ("bob", KNOWN_BOB, false),
+            ("carol", KNOWN_CAROL, true),
+            ("dave", KNOWN_ADMIN, false),
+            ("erin", KNOWN_ALICE, false),
+            ("frank", KNOWN_BOB, true),
+            ("grace", KNOWN_CAROL, false),
+            ("heidi", KNOWN_ADMIN, true),
+        ];
+        let expected_root_of_records = [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "03f5777f71952d65b384a30ee2a389996eec0c5411882fab4b825dbd45ba34f1",
+            "cfce7da2949f4500f6e0a27573691375b90db78af71361e75896e76397ca66c7",
+            "81074a96376e707644a2042a2fb47bceb61f9f572b42fa9f92ce2817e6f873b0",
+            "905a41d5645046ed4533e7fe303d6d3cbc58a741e4e1ce7381bfb70d619d3a82",
+            "f5d49f1aca7dad3ab7fa932688d724f93373a5a62ffe8e154e601e965b0b35f7",
+        ];
+        for (count, expected) in counts.iter().zip(expected_root_of_records.iter()) {
+            let mut records: Vec<(String, ContributorRecord)> = Vec::new(&env);
+            for (name, address, verified) in users.iter().take(*count) {
+                let addr = Address::from_str(&env, *address);
+                records.push_back((String::from_str(&env, *name), rec(&env, &addr, *verified)));
+            }
+            assert_eq!(
+                root_of_records(&env, &records),
+                hash_from_hex(&env, expected),
+                "root_of_records known-answer vector mismatch for {count} records"
+            );
+        }
     }
 
     #[test]

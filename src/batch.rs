@@ -71,6 +71,9 @@ pub struct BatchSummary {
 
 impl BatchSummary {
     /// Calculate summary from count.
+    ///
+    /// An empty batch (`total == 0`) yields `failed == 0` and `success_rate == 0`;
+    /// it is deliberately not considered all-successful (see [`Self::all_successful`]).
     #[must_use]
     pub fn new(total: u32, successful: u32) -> Self {
         let failed = total.saturating_sub(successful);
@@ -85,12 +88,19 @@ impl BatchSummary {
     }
 
     /// Check if all operations succeeded.
+    ///
+    /// An empty batch (`total == 0`) is never successful: no operations ran,
+    /// so operator scripts must not treat an empty result as confirmation that
+    /// work completed.
     #[must_use]
     pub fn all_successful(&self) -> bool {
-        self.failed == 0
+        self.total > 0 && self.failed == 0
     }
 
     /// Check if at least some operations succeeded.
+    ///
+    /// Returns `false` for an empty batch and for a batch where every operation
+    /// failed.
     #[must_use]
     pub fn any_successful(&self) -> bool {
         self.successful > 0
@@ -304,6 +314,56 @@ mod tests {
         assert_eq!(summary.successful, 2);
         assert_eq!(summary.failed, 1);
         assert_eq!(summary.success_rate, 67);
+    }
+
+    #[test]
+    fn test_batch_summary_empty_is_neither_all_successful_nor_any_successful() {
+        let summary = BatchSummary::new(0, 0);
+        assert_eq!(summary.total, 0);
+        assert_eq!(summary.successful, 0);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.success_rate, 0);
+        assert!(
+            !summary.all_successful(),
+            "empty batch must not be vacuously all-successful"
+        );
+        assert!(
+            !summary.any_successful(),
+            "empty batch has no successful operations"
+        );
+    }
+
+    #[test]
+    fn test_batch_summary_all_ok() {
+        let summary = BatchSummary::new(3, 3);
+        assert_eq!(summary.total, 3);
+        assert_eq!(summary.successful, 3);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.success_rate, 100);
+        assert!(summary.all_successful());
+        assert!(summary.any_successful());
+    }
+
+    #[test]
+    fn test_batch_summary_all_failed() {
+        let summary = BatchSummary::new(3, 0);
+        assert_eq!(summary.total, 3);
+        assert_eq!(summary.successful, 0);
+        assert_eq!(summary.failed, 3);
+        assert_eq!(summary.success_rate, 0);
+        assert!(!summary.all_successful());
+        assert!(!summary.any_successful());
+    }
+
+    #[test]
+    fn test_batch_summary_mixed() {
+        let summary = BatchSummary::new(3, 2);
+        assert_eq!(summary.total, 3);
+        assert_eq!(summary.successful, 2);
+        assert_eq!(summary.failed, 1);
+        assert_eq!(summary.success_rate, 67);
+        assert!(!summary.all_successful());
+        assert!(summary.any_successful());
     }
 
     #[test]
