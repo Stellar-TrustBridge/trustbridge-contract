@@ -366,6 +366,120 @@ fn test_execute_fails_with_no_live_proposal() {
 }
 
 #[test]
+fn test_upgrade_rejects_staged_hash_mismatch_without_partial_state() {
+    let (env, admin, _upgrader, _random, contract_id) = setup();
+    env.ledger().set_timestamp(1_000);
+    let staged_hash = hash(&env, 0xA1);
+    let attempted_hash = hash(&env, 0xB2);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::stage_wasm(env.clone(), admin.clone(), staged_hash.clone()).unwrap();
+    });
+    let staged_before = env.as_contract(&contract_id, || {
+        TrustBridgeContract::get_staged(env.clone()).expect("fixture must stage a hash")
+    });
+
+    let events_before = env.events().all();
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        let result = TrustBridgeContract::upgrade(env.clone(), attempted_hash.clone());
+        assert_eq!(result, Err(ContractError::StagedWasmMismatch));
+        assert_eq!(
+            ContractError::StagedWasmMismatch.code(),
+            39,
+            "staged hash mismatch code is part of the stable contract error ABI"
+        );
+
+        assert_eq!(
+            TrustBridgeContract::get_staged(env.clone()),
+            Some(staged_before),
+            "failed upgrade must preserve the staged entry"
+        );
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "failed upgrade must not write provenance"
+        );
+        assert!(
+            !env.storage().instance().has(&LAST_UPG_KEY),
+            "failed upgrade must not write the last-upgrade timestamp"
+        );
+    });
+    assert_eq!(
+        env.events().all(),
+        events_before,
+        "failed upgrade must not publish an upgrade event"
+    );
+}
+
+#[test]
+fn test_execute_rejects_staged_hash_mismatch_without_partial_state() {
+    let (env, admin, _upgrader, _random, contract_id) = setup();
+    env.ledger().set_timestamp(1_000);
+    let staged_hash = hash(&env, 0xC3);
+    let proposal_hash = hash(&env, 0xD4);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::propose_multisig_upgrade(
+            env.clone(),
+            admin.clone(),
+            proposal_hash.clone(),
+            0,
+        )
+        .unwrap();
+    });
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::stage_wasm(env.clone(), admin.clone(), staged_hash.clone()).unwrap();
+    });
+    let staged_before = env.as_contract(&contract_id, || {
+        TrustBridgeContract::get_staged(env.clone()).expect("fixture must stage a hash")
+    });
+
+    let proposal_before = env.as_contract(&contract_id, || {
+        TrustBridgeContract::get_upgrade_proposal(env.clone())
+            .expect("fixture must have a live executable proposal")
+    });
+    let events_before = env.events().all();
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        let result = TrustBridgeContract::execute_upgrade(env.clone(), admin.clone(), 0);
+        assert_eq!(result, Err(ContractError::StagedWasmMismatch));
+        assert_eq!(
+            ContractError::StagedWasmMismatch.code(),
+            39,
+            "staged hash mismatch code is part of the stable contract error ABI"
+        );
+
+        assert_eq!(
+            TrustBridgeContract::get_upgrade_proposal(env.clone()),
+            Some(proposal_before.clone()),
+            "failed execution must preserve the proposal and its approvals"
+        );
+        assert_eq!(
+            TrustBridgeContract::get_staged(env.clone()),
+            Some(staged_before),
+            "failed execution must preserve the staged entry"
+        );
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "failed execution must not write provenance"
+        );
+        assert!(
+            !env.storage().instance().has(&LAST_UPG_KEY),
+            "failed execution must not write the last-upgrade timestamp"
+        );
+    });
+    assert_eq!(
+        env.events().all(),
+        events_before,
+        "failed execution must not publish upgrade events"
+    );
+}
+
+#[test]
 fn test_random_cannot_execute_even_when_conditions_are_met() {
     let (env, admin, _upgrader, random, contract_id) = setup();
     env.ledger().set_timestamp(1_000);
