@@ -50,7 +50,37 @@ When onboarding a new indexer (like Graph Node or Envio) using this schema, be a
 - **Idempotency & Event IDs:** Entity IDs are stable, following the format `{networkId}:{contractId}:{ledgerSequence}:{txHash}:{eventIndex}` (see [`DASHBOARD_SYNC.md`](../DASHBOARD_SYNC.md#stable-event-id-issue-283)). Using this as the primary key ensures that ingestion is replay-idempotent.
 - **Event Ordering:** The indexer must process events strictly in order of `ledgerSequence` and then `eventIndex` within the transaction to maintain the correct state in the `Contributor` aggregate.
 - **Reconciliation:** Treat the subgraph as a change-notification cache. After any indexing gap or indexer restart, you should reconcile the indexer's state against the contract's authoritative storage using `get_public_paginated` (see [`DASHBOARD_SYNC.md`](../DASHBOARD_SYNC.md)).
-- **Pending Re-verification Queue (no dedicated events):** Setting or clearing `PENDING_REVERIFY_KEY` (`pend_rev`) emits **no** contract event (`src/events.rs`) and therefore has no subgraph event or entity. Wave UIs and indexers must not rely solely on `RegisteredEvent` / `RenamedEvent` / `RotationExecutedEvent` / `VerifiedEvent` to reconstruct the reverify queue (for example, `RenamedEvent.verificationCleared` is `false` when an already-unverified record with `pend_rev = true` is renamed, even though the flag migrates to `new_username`). Poll `get_pending_reverify(offset, limit)` (e.g. `offset = 0, limit = 100` advancing until `get_stats().total`, restarting if `get_health_probes().index_gen` changes) — see [`EVENT_INDEXING.md`](../EVENT_INDEXING.md#pending-re-verification-signals-and-poll-api).
+- **Pending re-verification queue (polling fallback):** Setting or clearing
+  `PENDING_REVERIFY_KEY` (`pend_rev`) emits **no** contract event and creates no
+  subgraph entity. Lifecycle events can trigger an early reconciliation, but
+  cannot authoritatively reconstruct the queue (for example,
+  `RenamedEvent.verificationCleared` can be `false` even though a pending flag
+  migrates to `new_username`). Run an authoritative poll independently of event
+  delivery; a five-minute interval is an example, not a required rate. Adjust it
+  for the indexer's freshness target and RPC budget.
+
+  For each sweep, read `get_stats().total` and
+  `get_health_probes().index_gen`, then scan from offset zero using
+  `get_pending_reverify(offset, 100)`. Advance by 100 until `offset >= total`,
+  including after an empty page: results are sparse, so an empty page does not
+  mean the scan is complete. Compare `index_gen` at the end; if it changed,
+  discard the partial result and restart the sweep at offset zero. Reconcile
+  the indexed pending set only after a complete sweep. The response is a list of
+  canonical usernames, for example `["alice", "octocat"]`; it contains no
+  Stellar addresses. This read is public, read-only, and works while paused.
+
+  A `NotInitialized` error (code 2) is not an empty queue: check the contract ID
+  and initialization. `InvalidBatchSize` (code 14) means the requested limit is
+  over 100; retry with a supported limit. `NetworkMismatch` (code 30) means the
+  client is on the wrong network; correct its network/passphrase before polling
+  again. See [`ABI.md`](../ABI.md#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror),
+  [`DASHBOARD_SYNC.md`](../DASHBOARD_SYNC.md#consumer-flow-for-pending-reverify-pages-issue-866),
+  and [`EVENT_INDEXING.md`](../EVENT_INDEXING.md#pending-re-verification-signals-and-poll-api).
+
+  ```text
+  Example schedule: every 5 minutes
+  Example page:    get_pending_reverify(offset=0, limit=100) -> ["alice", "octocat"]
+  ```
 - **Re-orgs:** While standard indexers handle ledger rollbacks, the last-write-wins approach on the `Contributor` entity helps ensure the state eventually matches the chain even if events are re-processed.
 
 ## Network & Address Configuration
