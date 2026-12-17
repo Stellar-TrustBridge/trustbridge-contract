@@ -2695,11 +2695,16 @@ Honors the instance's recorded network tag (`require_matching_network`), failing
 with `NetworkMismatch` (code 30) if invoked on a different network. Works while
 the contract is paused.
 
+`caller` must not be the well-known zero/burn address
+(`GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF`): it is rejected
+with `ZeroAddress` (code 16) before `require_auth`, even under
+`mock_all_auths`, and leaves the stored flag unchanged.
+
 | | |
 |---|---|
 | **Auth** | Contract admin |
 | **Mutates** | Yes |
-| **Errors** | `NotInitialized`, `NetworkMismatch`, `NotAuthorized` |
+| **Errors** | `NotInitialized`, `ZeroAddress`, `NetworkMismatch`, `NotAuthorized` |
 
 **Since:** added in Issue #198. Existing deployments default to `false`.
 
