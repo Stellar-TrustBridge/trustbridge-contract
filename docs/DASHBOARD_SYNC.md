@@ -258,6 +258,31 @@ Rules:
 3. The signal is readable **while paused**, so a paused registry can still be
    reconciled without first unpausing.
 
+### Resuming after downtime or missed events
+
+If an indexer stops or falls behind (RPC outage, worker crash, paused
+maintenance window), resume from its persisted **watermark** rather than from
+the current chain head:
+
+1. Read `last = get_last_event_ledger()`. It is read-only and works while
+   paused, so no admin key or unpause is needed to inspect the backlog.
+2. If `watermark < last`, backfill
+   `getEvents(startLedger=watermark+1, endLedger=last)` and apply events in
+   delivery order. Persist the new watermark in the same database transaction
+   that records the events.
+3. If `watermark == last`, the indexer has applied every ledger that could
+   contain a contract event. Do not advance the watermark past `last` without
+   fetching — read-only calls between events do not move the cursor, and
+   skipping ahead would silently drop missed events.
+4. Only then resume the normal live polling loop. `pause` and `unpause`
+   themselves emit events and advance the cursor; reconcile those through the
+   same watermark path without unpausing the contract.
+
+Never reset the watermark to `last` as a shortcut for clearing a backlog:
+events between the old watermark and `last` would be lost. Replay remains
+idempotent (see the idempotency table above), so re-fetching a range after a
+crash is safe.
+
 ### Constraints and limitations
 
 - The value is a ledger **sequence**, not a timestamp. Compare it against the
