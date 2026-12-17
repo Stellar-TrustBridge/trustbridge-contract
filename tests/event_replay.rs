@@ -690,3 +690,133 @@ fn pending_reverify_poll_api_rejects_uninitialized_oversized_limit_and_wrong_net
     });
     assert_eq!(wrong_net, Err(ContractError::NetworkMismatch));
 }
+
+// ── get_last_event_ledger integration coverage (Issue #973) ──────────────────
+
+#[test]
+fn get_last_event_ledger_tracks_event_mutations_only_and_stays_readable_while_paused() {
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _},
+        Address, Env, String as SString, Vec as SVec,
+    };
+    use trustbridge_contract::TrustBridgeContract;
+
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let user = Address::generate(&env);
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+        assert_eq!(
+            TrustBridgeContract::get_last_event_ledger(env.clone()),
+            0,
+            "fresh instance starts at ledger cursor 0"
+        );
+    });
+
+    env.ledger().set_sequence_number(42);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(
+            env.clone(),
+            SString::from_str(&env, "alice"),
+            user.clone(),
+            SVec::new(&env),
+        )
+        .unwrap();
+        assert_eq!(TrustBridgeContract::get_last_event_ledger(env.clone()), 42);
+    });
+
+    env.ledger().set_sequence_number(57);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
+        assert_eq!(TrustBridgeContract::get_last_event_ledger(env.clone()), 57);
+    });
+
+    env.ledger().set_sequence_number(88);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::pause(env.clone(), 1).unwrap();
+        assert_eq!(TrustBridgeContract::get_last_event_ledger(env.clone()), 88);
+    });
+
+    env.ledger().set_sequence_number(120);
+    env.as_contract(&contract_id, || {
+        assert_eq!(TrustBridgeContract::get_last_event_ledger(env.clone()), 88);
+        let _ = TrustBridgeContract::get_stats(env.clone());
+        let _ = TrustBridgeContract::get_address(env.clone(), SString::from_str(&env, "alice"));
+        let _ = TrustBridgeContract::get_health_probes(env.clone());
+        assert_eq!(
+            TrustBridgeContract::get_last_event_ledger(env.clone()),
+            88,
+            "read-only calls must not advance the event ledger cursor"
+        );
+    });
+
+    env.ledger().set_sequence_number(150);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::unpause(env.clone(), 1).unwrap();
+        assert_eq!(TrustBridgeContract::get_last_event_ledger(env.clone()), 150);
+    });
+}
+
+#[test]
+fn get_last_event_ledger_supports_indexer_resume_after_downtime() {
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _},
+        Address, Env, String as SString, Vec as SVec,
+    };
+    use trustbridge_contract::TrustBridgeContract;
+
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let user = Address::generate(&env);
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    });
+
+    // Events emitted while the indexer is down.
+    env.ledger().set_sequence_number(1_000);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(
+            env.clone(),
+            SString::from_str(&env, "alice"),
+            user,
+            SVec::new(&env),
+        )
+        .unwrap();
+    });
+    env.ledger().set_sequence_number(1_007);
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::verify(env.clone(), admin.clone(), SString::from_str(&env, "alice"))
+            .unwrap();
+    });
+
+    // While the indexer is still offline, read-only traffic advances the chain
+    // but must not move the contract's event cursor.
+    env.ledger().set_sequence_number(1_250);
+    env.as_contract(&contract_id, || {
+        let _ = TrustBridgeContract::get_stats(env.clone());
+        assert_eq!(
+            TrustBridgeContract::get_last_event_ledger(env.clone()),
+            1_007
+        );
+    });
+
+    // On restart the indexer compares its persisted watermark (999) to the
+    // cursor and knows exactly where to resume fetching events.
+    let watermark = 999u32;
+    let last = env.as_contract(&contract_id, || {
+        TrustBridgeContract::get_last_event_ledger(env.clone())
+    });
+    assert!(watermark < last);
+    assert_eq!(last, 1_007);
+    assert!(
+        last >= 1_007,
+        "resume cursor must include the last missed event ledger"
+    );
+}

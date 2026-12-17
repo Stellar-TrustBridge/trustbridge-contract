@@ -21,7 +21,7 @@ Related docs: [README](../README.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DEPL
 | Malformed or oversized username input | `InvalidUsername` error, checked before auth and before any write |
 | Unicode / homoglyph username spoofing | Byte-wise ASCII validation rejects all non-ASCII bytes; see **Unicode Rejection Policy** section |
 | Locale-dependent case-folding impersonation (e.g. Turkish dotted/dotless I, German eszett) | Byte-wise ASCII-true canonicalization (`b'A'..=b'Z' => b + 0x20`), byte-length invariant, independent of host locale rules; non-ASCII rejected; see [Locale-Independent ASCII-True Folding Algorithm](#locale-independent-ascii-true-folding-algorithm-issue-766) (Issue #766) |
-| Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, role grant targets (`set_role`, `set_role_with_expiry`), verification/revocation/batch actors, and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` and `tests/role_lifecycle.rs` (Issues #300, #755, #799) |
+| Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, role grant targets (`set_role`, `set_role_with_expiry`), verification/revocation/batch actors, the attestation-policy setter `caller` (`set_attestation_required`), and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` and `tests/role_lifecycle.rs` (Issues #300, #755, #799, #882) |
 | Public disclosure of unverified contributor addresses | `get_public_paginated` replaces unverified identity and payout addresses with the zero/burn address before export and Merkle hashing; see [Public export address redaction](#public-export-address-redaction-issue-627) |
 | Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, verification/revocation/batch actors, and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` (Issues #300, #755) |
 | Consecutive-hyphen username bypass | `InvalidUsername` error — consecutive hyphens now enforced on-chain |
@@ -297,7 +297,16 @@ The `get_attestation_required()` read (no auth) exposes the current config
 for monitoring and client-side enforcement; `set_attestation_required(caller,
 required)` is admin-only and recorded in `tests/auth_matrix.csv` alongside
 every other setter/getter pair, including an explicit unauthorized-caller
-negative row (Issue #790).
+negative row (Issue #790). A rejected gate change is also an
+`UnauthorizedAttempt` audit entry with `details = "set_attestation_required"`
+when `AuditConfig.log_unauthorized` is enabled; it cannot disable or weaken
+the existing gate. Covered by `tests/audit.rs`.
+
+The attestation-policy setter rejects the zero/burn address as `caller` with
+`ZeroAddress` (code 16) before `require_auth` and before any write, so
+`mock_all_auths` / sandbox runs cannot toggle the gate using the burn address.
+Both rejection paths (enabling and clearing a live flag) and the valid-admin
+positive control are pinned in `tests/zero_address.rs` (Issue #882).
 
 The flag defaults to `false`, and its admin setter remains available while
 paused. The regular `upgrade` path checks the attestation's hash and expiry;
@@ -841,6 +850,28 @@ and prevents numeric-suffix spoofing (for example `alice1` vs fullwidth `alice�
 is blocked before it reaches storage, regardless of how it renders. The corpus
 tests validate this property against 100+ known confusable characters and ensure
 no bypass path exists at the `register()` entry point.
+
+### Invisible-only and Unicode-whitespace usernames (Issue #980)
+
+`utils::is_empty_or_whitespace` is a byte-wise **ASCII-only** helper: it returns
+`true` for empty input or only ASCII whitespace (`space`, `\t`, `\n`, `\r`,
+vertical tab, form feed), and `false` for non-ASCII Unicode whitespace,
+zero-width characters, and BOM — including NBSP (U+00A0), ideographic space
+(U+3000), zero-width space (U+200B), zero-width non-joiner/joiner
+(U+200C/U+200D), word joiner (U+2060), and BOM (U+FEFF). Mixed visible and
+invisible input is not whitespace-only either.
+
+Username validation is the security boundary for invisible-only names:
+`is_valid_github_username` rejects every non-ASCII byte before storage, so names
+consisting only of NBSP, ideographic space, zero-width characters, or BOM — or
+those characters mixed with visible ASCII — fail with `InvalidUsername` (code
+7) and can never reach registration or operator tooling. ASCII whitespace-only
+names are rejected too. Tests pinning these cases live in `src/utils.rs`
+(`test_is_empty_or_whitespace_*`,
+`test_username_validation_rejects_invisible_only_names`) and
+`tests/homoglyph_corpus.rs` (`test_invisible_only_usernames_rejected`).
+
+Reproduce: `cargo test --lib utils` and `cargo test --test homoglyph_corpus`.
 
 ### Pending reverify username queries (Issue #862)
 
@@ -1788,7 +1819,7 @@ is being tested before it is used.
 All public entry points that return `NotAuthorized` are covered:
 
 `emergency_pause`, `stage_wasm`, `clear_staged`, `set_upgrade_threshold`,
-`propose_multisig_upgrade`, `approve_upgrade`, `execute_upgrade`,
+`set_attestation_required`, `propose_multisig_upgrade`, `approve_upgrade`, `execute_upgrade`,
 `cancel_upgrade_proposal`, `config_verification`, `set_audit_config`,
 `batch_remove`, `propose_batch_remove`, `execute_batch_remove`,
 `cancel_batch_remove`, `verify`, `revoke_verification`,

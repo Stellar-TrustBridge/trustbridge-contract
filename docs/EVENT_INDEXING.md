@@ -119,6 +119,35 @@ See [Topic Classification](#topic-classification) below.
 
 ---
 
+## Audit event ID format (`generate_event_id`, Issue #979)
+
+`utils::generate_event_id(env, nonce) -> u64` builds the timestamped audit-trail
+id packed into a single `u64`:
+
+```text
+id = (ledger_timestamp << 32) | nonce
+```
+
+- **High 32 bits:** the low 32 bits of `env.ledger().timestamp()`.
+- **Low 32 bits:** the `u32` `nonce` supplied by the caller.
+
+The function is deterministic: the same ledger timestamp and nonce always return
+the same id. Within a single ledger timestamp, two events are unique only when
+they carry different nonces; across ledgers, timestamps differ, so the same
+nonce yields different ids. Event type and call site are **not** mixed into the
+id automatically, so callers sharing a timestamp must allocate disjoint nonces
+(for example, per-event-type nonce ranges or a monotonic counter). Reusing a
+nonce for two events in the same ledger timestamp intentionally produces the
+same id and would cause indexers to drop or merge one of them.
+
+This helper id is for local audit-log events and is distinct from the stable
+delivery event id (`{network_id}:{contract_id}:{ledger_sequence}:{tx_hash}:{event_index}`)
+described in [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md). See the unit tests in
+`src/utils.rs` (`test_generate_event_id_*`) for same-ledger, cross-ledger,
+event-type, determinism, and boundary coverage.
+
+---
+
 ## Cold Start vs. Cursor Resume
 
 ### Cold start (no cursor on disk)
@@ -431,12 +460,22 @@ stellar contract invoke --id $CONTRACT_ID --network testnet \
 - Start at `offset = 0`, `limit = 100` (`MAX_PAGE_LIMIT`; `limit = 0` uses
   `DEFAULT_PAGE_LIMIT = 20`) and advance `offset += limit` until
   `offset >= get_stats().total`.
+- Run complete polls on a timer independently of event delivery. For example,
+  a five-minute cadence is a starting point, not a protocol requirement; tune
+  it to the desired detection latency and RPC budget. The return value is a
+  sparse list of usernames, so an empty page is not the end of the scan.
 - Check `get_health_probes().index_gen` before and after a multi-page poll; if
   `index_gen` changed mid-scan (from a `remove` or `rename`), restart from
-  `offset = 0`.
+  `offset = 0` and discard the partial results. Reconcile the mirrored pending
+  set only after a complete scan. The result contains canonical usernames
+  only, e.g. `["alice", "octocat"]`.
 - Handle the three documented `Fatal` errors: `NotInitialized` (`2`),
   `InvalidBatchSize` (`14`, `limit > 100`), and `NetworkMismatch` (`30`). See
   [ABI.md § Error codes & integrator notes for `get_pending_reverify`](ABI.md#error-codes--integrator-notes-for-get_pending_reverify).
+- These failures are not empty-queue results: check initialization/contract ID
+  for code 2, lower the limit for code 14, and select the correct network for
+  code 30 before retrying. The subgraph indexer's polling fallback is documented
+  in [`docs/subgraph/README.md`](subgraph/README.md#sync-flow--caveats).
 
 ---
 

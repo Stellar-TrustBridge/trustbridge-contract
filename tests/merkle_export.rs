@@ -13,6 +13,9 @@
 
 #![cfg(test)]
 
+use std::path::PathBuf;
+use std::process::Command;
+
 use soroban_sdk::Vec as SVec;
 use soroban_sdk::{testutils::Address as _, Address, Bytes, BytesN, Env, String};
 
@@ -525,6 +528,100 @@ fn test_v1_export_merkle_golden_vectors() {
             &env,
             "81074a96376e707644a2042a2fb47bceb61f9f572b42fa9f92ce2817e6f873b0",
         )
+    );
+}
+
+#[test]
+fn test_merkle_known_answer_vectors_and_python_export_script_parity() {
+    let env = Env::default();
+    let admin = Address::from_str(&env, GOLDEN_ADMIN);
+    let alice = Address::from_str(&env, GOLDEN_ALICE);
+    let bob = Address::from_str(&env, GOLDEN_BOB);
+    let carol = Address::from_str(&env, GOLDEN_CAROL);
+    let users = [
+        ("alice", alice.clone(), true),
+        ("bob", bob.clone(), false),
+        ("carol", carol.clone(), true),
+        ("dave", admin.clone(), false),
+        ("erin", alice.clone(), false),
+        ("frank", bob.clone(), true),
+        ("grace", carol.clone(), false),
+        ("heidi", admin.clone(), true),
+    ];
+    let counts = [0usize, 1, 2, 3, 4, 8];
+    let expected_roots = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "03f5777f71952d65b384a30ee2a389996eec0c5411882fab4b825dbd45ba34f1",
+        "cfce7da2949f4500f6e0a27573691375b90db78af71361e75896e76397ca66c7",
+        "81074a96376e707644a2042a2fb47bceb61f9f572b42fa9f92ce2817e6f873b0",
+        "905a41d5645046ed4533e7fe303d6d3cbc58a741e4e1ce7381bfb70d619d3a82",
+        "f5d49f1aca7dad3ab7fa932688d724f93373a5a62ffe8e154e601e965b0b35f7",
+    ];
+    let fixture = include_str!("testdata/merkle_known_vectors.json");
+
+    for (index, count) in counts.iter().enumerate() {
+        let mut records: SVec<(String, ContributorRecord)> = SVec::new(&env);
+        for record_index in 0..*count {
+            let (name, address, verified) = &users[record_index];
+            records.push_back((
+                s(&env, *name),
+                ContributorRecord {
+                    stellar_address: (*address).clone(),
+                    payout_address: (*address).clone(),
+                    registered_at: 0,
+                    verified: *verified,
+                    is_bot: false,
+                },
+            ));
+        }
+        let expected_hex = expected_roots[index];
+        assert_eq!(
+            independent_root_of_records(&env, &records),
+            hash_from_hex(&env, expected_hex),
+            "Rust independent root mismatch for {count} records"
+        );
+        assert!(
+            fixture.contains(expected_hex),
+            "committed fixture missing root {expected_hex} for {count} records"
+        );
+    }
+
+    let root_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let script = root_dir.join("scripts").join("verify_merkle_export.py");
+    let fixture_path = root_dir
+        .join("tests")
+        .join("testdata")
+        .join("merkle_known_vectors.json");
+    let mut errors = Vec::new();
+    let mut passed = false;
+    for interpreter in ["python3", "python"] {
+        match Command::new(interpreter)
+            .arg(&script)
+            .arg(&fixture_path)
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                assert_eq!(
+                    stdout.trim(),
+                    "Verified 6 page(s), 18 record(s): Merkle roots match"
+                );
+                passed = true;
+                break;
+            }
+            Ok(output) => errors.push(format!(
+                "{interpreter}: exit {:?}, stdout: {}, stderr: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout).trim(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+            Err(error) => errors.push(format!("{interpreter}: {error}")),
+        }
+    }
+    assert!(
+        passed,
+        "scripts/verify_merkle_export.py failed on committed fixture: {}",
+        errors.join("; ")
     );
 }
 

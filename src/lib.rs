@@ -1217,10 +1217,14 @@ impl TrustBridgeContract {
 
     // ── Attestation-required config (Issue #198) ─────────────────────────────
 
-    /// Returns whether WASM attestation is required before an upgrade.
+    /// Deprecated alias for [`Self::get_attestation_required`].
     ///
-    /// Read-only; no auth required. Defaults to `false` on instances that have
-    /// never called `set_attestation_required`.
+    /// Retained for backward compatibility and returns the same stored flag as
+    /// the canonical `get_attestation_required` getter. Read-only; no auth
+    /// required. Defaults to `false` on instances that have never called
+    /// `set_attestation_required`. New integrations should call
+    /// `get_attestation_required`.
+    #[deprecated(note = "use get_attestation_required instead")]
     #[must_use]
     pub fn is_attestation_required(env: Env) -> bool {
         is_attestation_required(&env)
@@ -1335,6 +1339,8 @@ impl TrustBridgeContract {
     /// # Errors
     ///
     /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
+    /// - [`ContractError::ZeroAddress`] if `caller` is the zero/burn address,
+    ///   checked before `require_auth` and before any write.
     /// - [`ContractError::NotAuthorized`] if `caller` is not the admin.
     pub fn set_attestation_required(
         env: Env,
@@ -1342,6 +1348,9 @@ impl TrustBridgeContract {
         required: bool,
     ) -> Result<(), ContractError> {
         require_initialized(&env)?;
+        if is_zero_address(&env, &caller) {
+            return Err(ContractError::ZeroAddress);
+        }
         caller.require_auth();
 
         let admin = get_admin(&env)?;
@@ -1359,6 +1368,10 @@ impl TrustBridgeContract {
     }
 
     /// Returns whether WASM upgrade attestation is currently required.
+    ///
+    /// This is the canonical public getter for the upgrade-gating flag.
+    /// `is_attestation_required` is retained only as a deprecated
+    /// backward-compatible alias and always returns the same value.
     ///
     /// Defaults to `false` on instances that have never explicitly set the flag.
     /// Dashboards and operator tooling can read this to show the current gate
@@ -4734,7 +4747,6 @@ impl TrustBridgeContract {
         remove_record(&env, &github_username);
         remove_from_index(&env, &github_username);
         clear_pending_reverify(&env, &github_username);
-        clear_pending_reverify(&env, &github_username);
         set_count(&env, get_count(&env).saturating_sub(1));
         if record.verified {
             set_verified_count(&env, storage_get_verified_count(&env).saturating_sub(1));
@@ -7134,6 +7146,79 @@ mod test {
                     other.clone(),
                 ),
                 Err(ContractError::RotationPending)
+            );
+        });
+    }
+
+    #[test]
+    fn test_pending_rotation_lifecycle_is_safe_while_paused() {
+        let env = Env::default();
+        let (_admin, user, other, contract_id) = setup(&env);
+        setup_rotation(&env, &contract_id, &user);
+
+        env.mock_all_auths();
+        env.as_contract(&contract_id, || {
+            TrustBridgeContract::request_address_rotation(
+                env.clone(),
+                username(&env, "octocat"),
+                other.clone(),
+            )
+            .unwrap();
+            TrustBridgeContract::pause(env.clone(), PauseReason::SecurityIncident as u32)
+                .unwrap();
+        });
+
+        env.as_contract(&contract_id, || {
+            assert!(TrustBridgeContract::is_paused(env.clone()));
+            assert!(
+                TrustBridgeContract::get_pending_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                )
+                .is_some(),
+                "pause must not erase or hide an existing pending rotation"
+            );
+            assert_eq!(
+                TrustBridgeContract::execute_address_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                ),
+                Err(ContractError::Paused)
+            );
+            assert_eq!(
+                TrustBridgeContract::request_address_rotation(
+                    env.clone(),
+                    username(&env, "octocat"),
+                    Address::generate(&env),
+                ),
+                Err(ContractError::Paused)
+            );
+        });
+
+        env.mock_all_auths();
+        env.as_contract(&contract_id, || {
+            TrustBridgeContract::cancel_address_rotation(
+                env.clone(),
+                user.clone(),
+                username(&env, "octocat"),
+            )
+            .unwrap();
+        });
+
+        env.as_contract(&contract_id, || {
+            assert!(
+                TrustBridgeContract::get_pending_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                )
+                .is_none(),
+                "the holder must be able to cancel while paused"
+            );
+            assert_eq!(
+                TrustBridgeContract::get_address(env.clone(), username(&env, "octocat"))
+                    .unwrap()
+                    .stellar_address,
+                user
             );
         });
     }

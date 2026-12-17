@@ -314,3 +314,132 @@ fn error_codes_remain_a_separate_snapshot() {
         "entrypoint snapshot must not duplicate the error-enum table"
     );
 }
+
+// ── Issue #972: duplicate attestation-required getter reconciliation ─────────
+
+#[test]
+fn attestation_getter_alias_decision_is_documented_and_hidden_from_snapshot() {
+    let abi_doc = include_str!("../docs/ABI.md");
+    let changelog = include_str!("../CHANGELOG.md");
+    let lib_src = include_str!("../src/lib.rs");
+
+    assert!(lib_src.contains("pub fn get_attestation_required"));
+    assert!(lib_src.contains("pub fn is_attestation_required"));
+    assert!(
+        lib_src.contains("deprecated") && lib_src.contains("get_attestation_required instead"),
+        "alias must be marked deprecated in source"
+    );
+    assert!(
+        abi_doc.contains("canonical") && abi_doc.contains("is_attestation_required()"),
+        "canonical getter and deprecated alias decision must be documented in docs/ABI.md"
+    );
+    assert!(
+        changelog.contains("get_attestation_required") && changelog.contains("is_attestation_required"),
+        "getter reconciliation must be recorded in CHANGELOG.md"
+    );
+    assert!(
+        !ABI_JSON.contains("\"name\": \"is_attestation_required\""),
+        "deprecated alias must not be added to docs/abi.json"
+    );
+    assert!(
+        !GOLDEN.contains("\"name\": \"is_attestation_required\""),
+        "deprecated alias must not be added to the public-entrypoint golden"
+    );
+}
+
+#[allow(deprecated)]
+#[test]
+fn attestation_required_alias_matches_canonical_getter() {
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use trustbridge_contract::TrustBridgeContract;
+
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+        assert_eq!(
+            TrustBridgeContract::is_attestation_required(env.clone()),
+            TrustBridgeContract::get_attestation_required(env.clone())
+        );
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true).unwrap();
+        assert!(TrustBridgeContract::get_attestation_required(env.clone()));
+        assert!(TrustBridgeContract::is_attestation_required(env.clone()));
+    });
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_attestation_required(env.clone(), admin, false).unwrap();
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+        assert!(!TrustBridgeContract::is_attestation_required(env.clone()));
+    });
+}
+
+#[allow(deprecated)]
+#[test]
+fn attestation_required_alias_matches_canonical_after_failed_updates() {
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _, LedgerInfo},
+        Address, Env,
+    };
+    use trustbridge_contract::{ContractError, TrustBridgeContract};
+
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let non_admin = Address::generate(&env);
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.mock_all_auths();
+
+    // Failure path 1: uninitialized setter fails; both getters still agree.
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::set_attestation_required(env.clone(), admin.clone(), true),
+            Err(ContractError::NotInitialized)
+        );
+        assert_eq!(
+            TrustBridgeContract::is_attestation_required(env.clone()),
+            TrustBridgeContract::get_attestation_required(env.clone())
+        );
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    });
+
+    // Failure path 2: non-admin setter fails; both getters still agree.
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::set_attestation_required(env.clone(), non_admin, true),
+            Err(ContractError::NotAuthorized)
+        );
+        assert_eq!(
+            TrustBridgeContract::is_attestation_required(env.clone()),
+            TrustBridgeContract::get_attestation_required(env.clone())
+        );
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+
+    // Failure path 3: wrong network setter fails; both getters still agree.
+    let info = env.ledger().get();
+    let mut other_net = [0u8; 32];
+    other_net[0] = 0x55;
+    env.ledger().set(LedgerInfo {
+        network_id: other_net,
+        ..info
+    });
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::set_attestation_required(env.clone(), admin, true),
+            Err(ContractError::NetworkMismatch)
+        );
+        assert_eq!(
+            TrustBridgeContract::is_attestation_required(env.clone()),
+            TrustBridgeContract::get_attestation_required(env.clone())
+        );
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+}

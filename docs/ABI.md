@@ -127,8 +127,10 @@ attacker cannot suppress their own trace via a failed disable-then-probe).
 public function names and arity taken from `docs/abi.json`. `make abi-check`
 and `tests/abi_entrypoints_golden.rs` fail when an entrypoint is removed,
 renamed, or changes arity. Refresh with
-`python3 scripts/generate_abi_json.py --update-entrypoints-golden` only for an
-intentional public ABI change (Issue #631). See
+`make abi-entrypoints-golden` only for an intentional public ABI change (Issue
+#631). It regenerates `docs/abi.json` and this entrypoint snapshot. For manual
+refreshes, the underlying command is
+`python3 scripts/generate_abi_json.py --update-entrypoints-golden`. See
 [the ABI testdata README](../tests/testdata/abi/README.md).
 
 ### Module-split exports (Issue #771)
@@ -140,8 +142,9 @@ this order:
    Module-internal helpers — including anything `pub(crate)` or referenced as
    `module::helper` — are **not** ABI surfaces and must not appear in
    `docs/abi.json` or the golden.
-2. Regenerate `docs/abi.json` from this file (`make abi`), then refresh the
-   golden with `python3 scripts/generate_abi_json.py --update-entrypoints-golden`.
+2. Refresh the generated ABI and public-entrypoint golden with
+   `make abi-entrypoints-golden`; use it after adding public health-probe or
+   reverify entrypoints.
 3. Run `cargo test --test abi_entrypoints_golden && make abi-check` and review
    the golden diff: only intended `(name, arity)` changes may appear.
 4. Commit `docs/ABI.md`, `docs/abi.json`, the golden, and any `src/lib.rs`
@@ -256,10 +259,25 @@ must bump `schema_version`, update the checker, and update
 
 ### BatchSummary
 
-Returned by `batch_verify`. `success_rate` is an integer percentage clamped to
-`0..=100`: `0` when `total == 0`, `100` when `successful >= total`, otherwise
-rounded half-up (`calculate_verification_percentage` semantics in
+Returned by `batch_verify` and `batch_remove`. `success_rate` is an integer
+percentage clamped to `0..=100`: `0` when `total == 0`, `100` when
+`successful >= total`, otherwise rounded half-up
+(`calculate_verification_percentage` semantics in
 [CONTRACT_HEALTH.md](CONTRACT_HEALTH.md#verification-percentage-semantics-issue-978)).
+
+Helper semantics (Rust `BatchSummary` methods, not ABI fields) are pinned by
+`src/batch.rs` tests and consumed by operator tooling:
+
+- `all_successful()` — `true` only when `total > 0` and `failed == 0`. An empty
+  batch (`total == 0`) is **not** all-successful: no work ran, so scripts must
+  not treat an empty result as success.
+- `any_successful()` — `true` when `successful > 0`; `false` for empty and
+  all-failed batches.
+
+Contract batch entry points reject an empty `usernames` list with
+`InvalidBatchSize` (code 14) before returning a summary, so an empty batch is
+not a contract result; the helper semantics still guard callers that construct
+summaries directly.
 
 ```rust
 struct BatchSummary {
@@ -1230,6 +1248,22 @@ fields and a sibling-hash path, like any standard Merkle proof. See
 the contract's own tree code) that verifies for a member and fails for a
 non-member.
 
+#### Known-answer vectors and offline script parity (Issue #981)
+
+Fixed known-answer vectors in `src/merkle.rs` cover `empty_root`, `root_of`,
+and `root_of_records` for 0, 1, 2, 3, 4, and 8 leaves (including odd-leaf
+promotion). The committed fixture `tests/testdata/merkle_known_vectors.json`
+uses the same six page sizes and golden records;
+`scripts/verify_merkle_export.py` recomputes each page root from the fixture's
+records and checks it against the captured `merkle_root`.
+`tests/merkle_export.rs` runs that script against the fixture and asserts the
+independent Rust implementation produces the same roots.
+
+Reproduce:
+`python3 scripts/verify_merkle_export.py tests/testdata/merkle_known_vectors.json`
+(expected output: `Verified 6 page(s), 18 record(s): Merkle roots match`) and
+`cargo test --test merkle_export`.
+
 #### Cross-page Merkle root stability (Issue #619)
 
 Merkle roots in `get_public_paginated` and exported record snapshots satisfy cross-page root stability:
@@ -1328,12 +1362,24 @@ none) while more remain. Advance `offset` by `limit` until it reaches
 page. A name drops out once `verify` / `batch_verify` /
 `verify_with_oracle_proof` or `remove` clears its flag; `rename` moves the flag
 to the new name. The flag is set on address change for a verified record
-(`register`, `register_sponsored`, `execute_rotation`); a successful verify
+(`register`, `register_sponsored`, `execute_address_rotation`); a successful verify
 removes the `"pend_rev"` storage key rather than writing `false`. Failed or
 unauthorized verifies leave it set. Flagged usernames remain fully exportable:
 the flag is advisory for Wave re-verification queues, **not** an export/attestation
 gate (Issue #864). See
 [STORAGE_KEYS.md § PENDING_REVERIFY_KEY lifecycle](STORAGE_KEYS.md#pending_reverify_key-lifecycle-issue-852).
+
+**Indexer polling alternative:** Since setting or clearing the flag emits no
+event, schedule a full poll independently of event delivery; for example, every
+five minutes, adjusted for the desired detection latency and RPC budget. For
+each sweep, start at offset zero, read `get_stats().total` and
+`get_health_probes().index_gen`, then request pages with `limit = 100`. Advance
+by 100 even when a page is empty, because pages are sparse. If `index_gen`
+differs at the end, discard the partial scan and restart from zero. Reconcile
+the indexed pending set only after a complete sweep. A page returns only
+canonical usernames, e.g. `["alice", "octocat"]`. The subgraph
+[README](subgraph/README.md) has the example schedule and cross-document
+polling guidance.
 
 #### Limit boundaries (Issue #847)
 
@@ -1372,6 +1418,11 @@ retry with `limit <= 100`.
   chain; use `get_pending_reverify` as the authoritative Wave poll API (see
   [EVENT_INDEXING.md](EVENT_INDEXING.md#pending-re-verification-signals-and-poll-api)
   and [docs/subgraph/README.md](subgraph/README.md)).
+- **Polling failures:** `NotInitialized` (2) is a contract-ID/initialization
+  problem, not an empty queue; `InvalidBatchSize` (14) requires a limit at or
+  below 100; `NetworkMismatch` (30) requires selecting the matching network.
+  Correct the condition before resuming the poll; see
+  [DASHBOARD_SYNC.md § Consumer flow for pending reverify pages](DASHBOARD_SYNC.md#consumer-flow-for-pending-reverify-pages-issue-866).
 
 ```bash
 stellar contract invoke --id $ID --network testnet \
@@ -2698,11 +2749,16 @@ Honors the instance's recorded network tag (`require_matching_network`), failing
 with `NetworkMismatch` (code 30) if invoked on a different network. Works while
 the contract is paused.
 
+`caller` must not be the well-known zero/burn address
+(`GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF`): it is rejected
+with `ZeroAddress` (code 16) before `require_auth`, even under
+`mock_all_auths`, and leaves the stored flag unchanged.
+
 | | |
 |---|---|
 | **Auth** | Contract admin |
 | **Mutates** | Yes |
-| **Errors** | `NotInitialized`, `NetworkMismatch`, `NotAuthorized` |
+| **Errors** | `NotInitialized`, `ZeroAddress`, `NetworkMismatch`, `NotAuthorized` |
 
 **Since:** added in Issue #198. Existing deployments default to `false`.
 
@@ -2718,12 +2774,18 @@ expiry is wrong. Do not enable mid-Wave without a live attestation.
 ### `get_attestation_required() -> bool`
 
 Returns whether WASM attestation is required before `upgrade` and multisig
-`execute_upgrade`. Defaults to `false`.
+`execute_upgrade`. Defaults to `false`. This is the canonical getter.
 
 | | |
 |---|---|
 | **Auth** | None |
 | **Mutates** | No |
+
+**Deprecated alias decision (Issue #972):** `is_attestation_required()` remains
+callable for backward compatibility as a deprecated alias of
+`get_attestation_required()` and returns the exact same stored flag. It is not a
+separate ABI surface; new integrations, dashboards, and operator tooling must
+use `get_attestation_required()`.
 
 Pair this read with `get_health().attestation_present`: that field only reports
 whether an attestation is currently live, not whether it is required. The
@@ -2749,6 +2811,11 @@ struct BatchSummary {
     success_rate: u32 // integer percentage (0–100)
 }
 ```
+
+`all_successful()` is `true` only for a non-empty batch with `failed == 0`;
+`any_successful()` is `true` only when at least one item succeeded (both are
+`false` for an empty summary). Empty batch requests are rejected with
+`InvalidBatchSize` before this summary is constructed.
 
 **Since:** Issue #205. The function signature in the WASM ABI changed from
 `() -> void` to `() -> BatchSummary`. Clients compiled against the old
@@ -3283,6 +3350,15 @@ challenge is active. Emits `ChallengeStartedEvent`.
   protection is structural: the challenge record is deleted, so subsequent
   `complete_challenge` or `cancel_challenge` calls fail with `NoChallengeActive`
   before attempting any state mutation
+
+**Pending re-verification interaction:** A verified address change sets the
+pending-reverify flag and clears verification. Starting or cancelling a
+challenge does not change that flag: cancellation preserves it because the
+registration remains. Completing a challenge removes the registration and
+clears its pending-reverify flag, so the username no longer appears in
+`get_pending_reverify`. This is covered by
+`tests/challenge.rs::test_cancel_challenge_preserves_pending_reverify_after_address_change`
+and `tests/challenge.rs::test_complete_challenge_clears_pending_reverify_after_address_change`.
 
 Covered by `tests/challenge.rs`: `test_consumed_challenge_cannot_be_reused_via_complete`,
 `test_consumed_challenge_cannot_be_reused_via_cancel`,
