@@ -258,6 +258,12 @@ pub fn calculate_verification_percentage(verified: u32, total: u32) -> u32 {
 
 /// Generate a timestamped event ID for audit trails.
 ///
+/// Format: `(env.ledger().timestamp() << 32) | (nonce as u64)` — the ledger
+/// timestamp occupies the high 32 bits and the caller-supplied nonce occupies
+/// the low 32 bits. Deterministic for the same `(timestamp, nonce)`; callers
+/// that emit multiple events in one ledger timestamp must pass distinct nonces
+/// to keep ids unique. See `docs/EVENT_INDEXING.md` for the full contract.
+///
 /// Staged: not yet wired into a call site — intended for a deduplicated
 /// audit-log path that assigns unique IDs to emitted events.
 #[allow(dead_code)] // Issue #248: covered by tests; staged for audit-log event-ID assignment.
@@ -866,5 +872,99 @@ mod tests {
         let id_a = generate_event_id(&env, 1);
         let id_b = generate_event_id(&env, 2);
         assert_ne!(id_a, id_b);
+    }
+
+    /// Every distinct nonce in one ledger timestamp produces a distinct id.
+    #[test]
+    fn test_generate_event_id_unique_within_same_ledger() {
+        let env = Env::default();
+        env.ledger().set_timestamp(555);
+        let mut ids = [0u64; 16];
+        for (index, slot) in ids.iter_mut().enumerate() {
+            *slot = generate_event_id(&env, index as u32);
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(
+                    ids[i], ids[j],
+                    "nonces {i} and {j} collided in the same ledger timestamp"
+                );
+            }
+        }
+    }
+
+    /// The same nonce in different ledger timestamps must produce different
+    /// ids, so events from different ledgers cannot collide.
+    #[test]
+    fn test_generate_event_id_unique_across_ledgers() {
+        let env = Env::default();
+        let mut ids = [0u64; 4];
+        for (index, slot) in ids.iter_mut().enumerate() {
+            env.ledger().set_timestamp(1000 + index as u64);
+            *slot = generate_event_id(&env, 42);
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(
+                    ids[i], ids[j],
+                    "same nonce collided across different ledger timestamps"
+                );
+            }
+        }
+    }
+
+    /// Distinct event types/call sites must allocate distinct nonce ranges in
+    /// the same ledger; their ids remain unique and deterministic per site.
+    #[test]
+    fn test_generate_event_id_unique_across_event_types() {
+        let env = Env::default();
+        env.ledger().set_timestamp(900);
+        // Simulated call-site namespaces for distinct event types.
+        let registered_0 = generate_event_id(&env, 1);
+        let verified_0 = generate_event_id(&env, 1_001);
+        let removed_0 = generate_event_id(&env, 2_001);
+        let registered_1 = generate_event_id(&env, 2);
+
+        assert_ne!(registered_0, verified_0);
+        assert_ne!(registered_0, removed_0);
+        assert_ne!(verified_0, removed_0);
+        assert_ne!(registered_0, registered_1);
+        assert_eq!(registered_0, generate_event_id(&env, 1));
+        assert_eq!(verified_0, generate_event_id(&env, 1_001));
+    }
+
+    /// Same ledger timestamp and same nonce is deterministic.
+    #[test]
+    fn test_generate_event_id_is_deterministic_for_same_input() {
+        let env = Env::default();
+        env.ledger().set_timestamp(123_456);
+        let first = generate_event_id(&env, 77);
+        let second = generate_event_id(&env, 77);
+        assert_eq!(first, second);
+        assert_eq!(first, (123_456u64 << 32) | 77);
+    }
+
+    #[test]
+    fn test_generate_event_id_boundary_values() {
+        let env = Env::default();
+
+        env.ledger().set_timestamp(0);
+        assert_eq!(generate_event_id(&env, 0), 0);
+        assert_eq!(generate_event_id(&env, u32::MAX), u32::MAX as u64);
+
+        env.ledger().set_timestamp(u32::MAX as u64);
+        assert_eq!(
+            generate_event_id(&env, u32::MAX),
+            u64::MAX,
+            "max timestamp and max nonce fill all 64 bits"
+        );
+        assert_eq!(
+            generate_event_id(&env, 0),
+            (u32::MAX as u64) << 32
+        );
+        assert_ne!(
+            generate_event_id(&env, u32::MAX),
+            generate_event_id(&env, u32::MAX - 1)
+        );
     }
 }
