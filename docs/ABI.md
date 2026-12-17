@@ -1227,6 +1227,22 @@ fields and a sibling-hash path, like any standard Merkle proof. See
 the contract's own tree code) that verifies for a member and fails for a
 non-member.
 
+#### Known-answer vectors and offline script parity (Issue #981)
+
+Fixed known-answer vectors in `src/merkle.rs` cover `empty_root`, `root_of`,
+and `root_of_records` for 0, 1, 2, 3, 4, and 8 leaves (including odd-leaf
+promotion). The committed fixture `tests/testdata/merkle_known_vectors.json`
+uses the same six page sizes and golden records;
+`scripts/verify_merkle_export.py` recomputes each page root from the fixture's
+records and checks it against the captured `merkle_root`.
+`tests/merkle_export.rs` runs that script against the fixture and asserts the
+independent Rust implementation produces the same roots.
+
+Reproduce:
+`python3 scripts/verify_merkle_export.py tests/testdata/merkle_known_vectors.json`
+(expected output: `Verified 6 page(s), 18 record(s): Merkle roots match`) and
+`cargo test --test merkle_export`.
+
 #### Cross-page Merkle root stability (Issue #619)
 
 Merkle roots in `get_public_paginated` and exported record snapshots satisfy cross-page root stability:
