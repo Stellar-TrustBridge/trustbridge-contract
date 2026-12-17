@@ -25,23 +25,31 @@ Related docs: [ABI](ABI.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SEC
 
 ## Hole policy (Issue #3)
 
-**What is a hole**: When a username is removed from the registry, its position in
-the flat username index is marked empty (a "hole") rather than immediately compacted.
-The chunked index mirrors this: a chunk that held the removed username now has one
-fewer live entry, but the chunk itself is not restructured until an explicit
-`compact_index` call.
+**What is a hole**: Removal deletes the username from the ordered flat index, shifting
+later offsets, and removes it from the chunk that contained it. The affected chunk
+may therefore be underfilled; the chunked index is not rebalanced across chunk
+boundaries until an explicit `compact_index` call. There are no placeholder records
+in paginated exports.
 
-**Why holes exist**: Compacting the index on every `remove` would be O(N) —
-every removal would rewrite the entire tail of the index. Instead, `remove` is
-O(1): it marks the slot empty and leaves compaction as a separate, operator-driven
-maintenance step.
+**Why holes exist**: Rebalancing all chunk pages on every `remove` would rewrite
+unaffected persistent chunks. Removal updates the ordered flat index and the affected
+chunk; cross-chunk rebalancing is left as a separate, operator-driven maintenance
+step.
 
 **Wave exporter implications**: After one or more removals, the flat index and
-chunked index may contain gaps. Exporters **must not assume dense indexes** —
-iterating by sequential integer offset and expecting a live record at every position
-will skip records after the first hole. Use the paginated export APIs
-(`get_registered_paginated`, `get_public_paginated`), which handle holes correctly
-and never skip or duplicate records across page boundaries.
+chunk boundaries may no longer be evenly filled. Since removal shifts later offsets,
+exporters must not continue from a cursor issued before a removal. Use the paginated
+export APIs (`get_registered_paginated`, `get_public_paginated`) to walk the ordered
+live records without skipping or duplicating entries across page boundaries.
+
+**Merkle continuity after removals**: Each `ExportPage.merkle_root` commits only
+to that page's returned records, in order; it is not a registry-wide root. Removal
+changes the live ordered record set, so exporters must discard any in-flight
+cursor and restart at `cursor = None` (the old cursor returns `InvalidCursor`).
+The restarted pages contain only the remaining records, and each page root is
+computed from those records without placeholder leaves for removed usernames.
+Compacting the index does not change the live order or records, so it does not
+change the exported pages or their Merkle roots.
 
 **Operational guidance**:
 - `remove` and `batch_remove` create holes but do not compact automatically.
@@ -49,14 +57,19 @@ and never skip or duplicate records across page boundaries.
   the index without holes. Run it after large batch removals to reclaim index space.
 - Paginated exports work correctly with or without compaction — holes are transparent
   to them, so an exporter does not need to compact before fetching.
-- After `compact_index`, previously issued pagination cursors become invalid
-  (`InvalidCursor` error) because the index generation has changed. Restart from
-  `cursor = None` to resume the export.
+- A removal invalidates all previously issued pagination cursors
+  (`InvalidCursor`); restart from `cursor = None` to resume the export.
+- `compact_index` alone does not change the live order or index generation, so
+  previously issued cursors remain valid across compaction.
 
 **Test coverage**: `tests/registry_hole_policy.rs` asserts the membership property
 (every flat-index entry has a live record and appears in the chunks; every chunked
 entry appears in the flat index) across register / remove / compact sequences, at
-chunk boundaries, and after the registry empties and refills.
+chunk boundaries, and after the registry empties and refills. Its export continuity
+test compares both paginated APIs and their page roots after boundary-spanning
+removals against a registry containing exactly the surviving records, verifies
+that a pre-removal cursor is rejected, and confirms compaction leaves exports
+unchanged.
 
 See also [DASHBOARD_SYNC.md § Handling Removals](./DASHBOARD_SYNC.md#handling-removals)
 for the exporter recovery procedure after detecting a hole in a local mirror.
@@ -86,6 +99,7 @@ for the exporter recovery procedure after detecting a hole in a local mirror.
 | I15 | A `limit == 0` cursor is still generation-checked; stale cursors fail with `InvalidCursor`, over-cap limits fail with `InvalidBatchSize`, and an empty registry fails with `NotInitialized` | `test_limit_zero_failure_paths_reject_stale_cursor_and_bad_config` |
 | I16 | A dual-control batch-remove proposal is live only while `now < proposed_at + BATCH_REMOVE_PROPOSAL_TTL_SECS`; at the exact boundary it is expired, cleared on execute, and replaceable by a fresh proposal | `test_proposal_is_executable_one_second_before_ttl`, `test_proposal_exactly_at_ttl_is_expired_and_cleared`, `test_stale_proposal_replacement_respects_ttl_boundary` |
 | I17 | Pending re-verification flags never gate export or attestation reads; `ExportPage` XDR and `ExportAttestation::digest` are independent of `PENDING_REVERIFY_KEY` except through normal record changes | `tests/export_page_layout.rs::pending_reverify_attestation` |
+| I18 | After removals, restarting export returns the ordered live records only, with each page root matching those records; compaction preserves the same pages and roots | `tests/registry_hole_policy.rs::test_export_merkle_roots_remain_continuous_after_removals_and_compaction` |
 
 ### Pending reverify flags are advisory (Issue #864)
 

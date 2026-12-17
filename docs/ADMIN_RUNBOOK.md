@@ -604,8 +604,10 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
   -- upgrade --new-wasm-hash "$HASH"
 ```
 
-- **Auth:** admin only. Fails `CooldownActive`, `UnattestedWasm`,
-  `AttestationExpired`, or `AttestationRequired` per the rules above.
+- **Auth:** admin only. Fails `CooldownActive`, `StagedWasmMismatch` (code 39),
+  `UnattestedWasm`, `AttestationExpired`, or `AttestationRequired` per the rules
+  above. A staged-hash mismatch leaves the staged entry and provenance unchanged
+  and emits no upgrade event.
   Records a `WasmProvenance` entry (read with `-- get_provenance`), emits
   `UpgradedEvent`. **Simulate first** — a bad hash bricks upgrades until fixed.
 
@@ -693,7 +695,10 @@ Gotchas:
   contract WASM; a bad `--wasm-hash` bricks the contract until another
   governance round can replace it.
 - If a staged WASM slot is set (`stage_wasm` / `get_staged`), the proposal hash
-  must match it or `execute_upgrade` fails with `StagedWasmMismatch`.
+  must match it or `execute_upgrade` fails with `StagedWasmMismatch` (code 39).
+  The failed execution preserves the proposal and staged hash and does not write
+  provenance or emit upgrade events. The single-admin `upgrade` entrypoint
+  enforces the same mismatch error before writing provenance.
 - `clear_staged` is **idempotent**. Admin-only. If nothing is staged (retry
   after an aborted upgrade, a second clear, or after `execute_upgrade` already
   emptied the slot), the call returns `Ok(())`, leaves no `stgwasm` instance
