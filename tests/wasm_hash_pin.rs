@@ -11,6 +11,9 @@
 
 #![cfg(test)]
 
+use soroban_sdk::{symbol_short, testutils::Address as _, Address, BytesN, Env, Vec};
+use trustbridge_contract::{ContractError, TrustBridgeContract, WasmProvenance};
+
 const CHECKED_IN_PIN: &str = include_str!("../wasm-hash.pin");
 
 /// Parse the pinned hash from a wasm-hash.pin file content, ignoring comments and whitespace.
@@ -222,6 +225,76 @@ fn test_wasm_hash_pin_rotation_workflow() {
 }
 
 // ── Repository sanity check ───────────────────────────────────────────────────
+
+// ── Contract `assert_build` integration (Issue #974) ─────────────────────────
+
+fn setup_assert_build_contract() -> (Env, Address, Address) {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(TrustBridgeContract, ());
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
+    });
+    (env, admin, contract_id)
+}
+
+fn seed_provenance(env: &Env, contract_id: &Address, admin: &Address, hash: &BytesN<32>) {
+    env.as_contract(contract_id, || {
+        env.storage().instance().set(
+            &symbol_short!("prov"),
+            &WasmProvenance {
+                wasm_hash: hash.clone(),
+                previous_wasm_hash: None,
+                upgraded_by: admin.clone(),
+                upgraded_at: env.ledger().timestamp(),
+                version: soroban_sdk::vec![env, 1u32, 0u32, 0u32],
+                attested: false,
+                sbom_hash: None,
+                source_hash: None,
+            },
+        );
+    });
+}
+
+#[test]
+fn assert_build_accepts_matching_hash() {
+    let (env, admin, contract_id) = setup_assert_build_contract();
+    let hash = BytesN::from_array(&env, &[7u8; 32]);
+    seed_provenance(&env, &contract_id, &admin, &hash);
+
+    let result = env.as_contract(&contract_id, || {
+        TrustBridgeContract::assert_build(env.clone(), hash.clone())
+    });
+    assert_eq!(result, Ok(()));
+}
+
+#[test]
+fn assert_build_rejects_single_bit_mismatch() {
+    let (env, admin, contract_id) = setup_assert_build_contract();
+    let stored = BytesN::from_array(&env, &[7u8; 32]);
+    let mut other_bytes = [7u8; 32];
+    other_bytes[31] ^= 0x01;
+    let candidate = BytesN::from_array(&env, &other_bytes);
+    seed_provenance(&env, &contract_id, &admin, &stored);
+
+    let result = env.as_contract(&contract_id, || {
+        TrustBridgeContract::assert_build(env.clone(), candidate)
+    });
+    assert_eq!(result, Err(ContractError::ProvenanceMismatch));
+    assert_eq!(ContractError::ProvenanceMismatch.code(), 37);
+}
+
+#[test]
+fn assert_build_rejects_unset_provenance() {
+    let (env, _admin, contract_id) = setup_assert_build_contract();
+    let candidate = BytesN::from_array(&env, &[7u8; 32]);
+
+    let result = env.as_contract(&contract_id, || {
+        TrustBridgeContract::assert_build(env.clone(), candidate)
+    });
+    assert_eq!(result, Err(ContractError::ProvenanceMissing));
+    assert_eq!(ContractError::ProvenanceMissing.code(), 36);
+}
 
 #[test]
 fn test_checked_in_wasm_hash_pin_format() {

@@ -443,3 +443,84 @@ fn test_security_md_zero_address_documentation_is_accurate() {
         );
     });
 }
+
+// ── Attestation API zero-address coverage (Issue #882) ──────────────────────
+
+#[test]
+fn test_zero_address_attestation_required_setter_rejected_with_mock_all_auths() {
+    let (env, _admin, contract_id) = setup();
+    let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
+
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        let result =
+            TrustBridgeContract::set_attestation_required(env.clone(), zero_addr, true);
+
+        assert_eq!(result, Err(ContractError::ZeroAddress));
+        assert!(
+            !TrustBridgeContract::get_attestation_required(env.clone()),
+            "rejected zero-address call must not mutate attestation_required"
+        );
+    });
+}
+
+#[test]
+fn test_zero_address_attestation_required_setter_cannot_clear_enabled_gate() {
+    let (env, admin, contract_id) = setup();
+    let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
+
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_attestation_required(env.clone(), admin, true).unwrap();
+        assert!(TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+
+    env.as_contract(&contract_id, || {
+        let result =
+            TrustBridgeContract::set_attestation_required(env.clone(), zero_addr, false);
+
+        assert_eq!(result, Err(ContractError::ZeroAddress));
+        assert!(
+            TrustBridgeContract::get_attestation_required(env.clone()),
+            "zero-address rejection must leave an enabled gate unchanged"
+        );
+    });
+}
+
+#[test]
+fn test_valid_address_attestation_required_setter_succeeds_with_mock_all_auths() {
+    let (env, admin, contract_id) = setup();
+
+    env.mock_all_auths();
+
+    env.as_contract(&contract_id, || {
+        assert!(TrustBridgeContract::set_attestation_required(
+            env.clone(),
+            admin.clone(),
+            true
+        )
+        .is_ok());
+        assert!(TrustBridgeContract::get_attestation_required(env.clone()));
+
+        assert!(TrustBridgeContract::set_attestation_required(
+            env.clone(),
+            admin,
+            false
+        )
+        .is_ok());
+        assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
+    });
+}
+
+#[test]
+fn test_security_md_documents_attestation_setter_zero_address_guard() {
+    let security_doc = include_str!("../docs/SECURITY.md");
+    assert!(
+        security_doc.contains("set_attestation_required")
+            && security_doc.contains("zero/burn address as `caller`")
+            && security_doc.contains("Issue #882"),
+        "SECURITY.md must document the attestation setter zero-address guard"
+    );
+}

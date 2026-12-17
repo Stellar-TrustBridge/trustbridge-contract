@@ -21,7 +21,7 @@ Related docs: [README](../README.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DEPL
 | Malformed or oversized username input | `InvalidUsername` error, checked before auth and before any write |
 | Unicode / homoglyph username spoofing | Byte-wise ASCII validation rejects all non-ASCII bytes; see **Unicode Rejection Policy** section |
 | Locale-dependent case-folding impersonation (e.g. Turkish dotted/dotless I, German eszett) | Byte-wise ASCII-true canonicalization (`b'A'..=b'Z' => b + 0x20`), byte-length invariant, independent of host locale rules; non-ASCII rejected; see [Locale-Independent ASCII-True Folding Algorithm](#locale-independent-ascii-true-folding-algorithm-issue-766) (Issue #766) |
-| Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, role grant targets (`set_role`, `set_role_with_expiry`), verification/revocation/batch actors, and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` and `tests/role_lifecycle.rs` (Issues #300, #755, #799) |
+| Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, role grant targets (`set_role`, `set_role_with_expiry`), verification/revocation/batch actors, the attestation-policy setter `caller` (`set_attestation_required`), and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` and `tests/role_lifecycle.rs` (Issues #300, #755, #799, #882) |
 | Public disclosure of unverified contributor addresses | `get_public_paginated` replaces unverified identity and payout addresses with the zero/burn address before export and Merkle hashing; see [Public export address redaction](#public-export-address-redaction-issue-627) |
 | Writing registry state using the zero/burn address (reachable under `mock_all_auths` / sandboxes that skip `require_auth`) | `is_zero_address` checks reject zero registration and rotation destinations, verification/revocation/batch actors, and a zero pending rotation destination before mutation. Batch verification skips corrupt zero-bound records. Failures use `ZeroAddress` (code 16), before writes; pinned by `tests/zero_address.rs` (Issues #300, #755) |
 | Consecutive-hyphen username bypass | `InvalidUsername` error — consecutive hyphens now enforced on-chain |
@@ -301,6 +301,12 @@ negative row (Issue #790). A rejected gate change is also an
 `UnauthorizedAttempt` audit entry with `details = "set_attestation_required"`
 when `AuditConfig.log_unauthorized` is enabled; it cannot disable or weaken
 the existing gate. Covered by `tests/audit.rs`.
+
+The attestation-policy setter rejects the zero/burn address as `caller` with
+`ZeroAddress` (code 16) before `require_auth` and before any write, so
+`mock_all_auths` / sandbox runs cannot toggle the gate using the burn address.
+Both rejection paths (enabling and clearing a live flag) and the valid-admin
+positive control are pinned in `tests/zero_address.rs` (Issue #882).
 
 The flag defaults to `false`, and its admin setter remains available while
 paused. The regular `upgrade` path checks the attestation's hash and expiry;
