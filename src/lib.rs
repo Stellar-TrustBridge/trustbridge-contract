@@ -1217,10 +1217,14 @@ impl TrustBridgeContract {
 
     // ── Attestation-required config (Issue #198) ─────────────────────────────
 
-    /// Returns whether WASM attestation is required before an upgrade.
+    /// Deprecated alias for [`Self::get_attestation_required`].
     ///
-    /// Read-only; no auth required. Defaults to `false` on instances that have
-    /// never called `set_attestation_required`.
+    /// Retained for backward compatibility and returns the same stored flag as
+    /// the canonical `get_attestation_required` getter. Read-only; no auth
+    /// required. Defaults to `false` on instances that have never called
+    /// `set_attestation_required`. New integrations should call
+    /// `get_attestation_required`.
+    #[deprecated(note = "use get_attestation_required instead")]
     #[must_use]
     pub fn is_attestation_required(env: Env) -> bool {
         is_attestation_required(&env)
@@ -1335,6 +1339,8 @@ impl TrustBridgeContract {
     /// # Errors
     ///
     /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
+    /// - [`ContractError::ZeroAddress`] if `caller` is the zero/burn address,
+    ///   checked before `require_auth` and before any write.
     /// - [`ContractError::NotAuthorized`] if `caller` is not the admin.
     pub fn set_attestation_required(
         env: Env,
@@ -1342,6 +1348,9 @@ impl TrustBridgeContract {
         required: bool,
     ) -> Result<(), ContractError> {
         require_initialized(&env)?;
+        if is_zero_address(&env, &caller) {
+            return Err(ContractError::ZeroAddress);
+        }
         caller.require_auth();
 
         let admin = get_admin(&env)?;
@@ -1359,6 +1368,10 @@ impl TrustBridgeContract {
     }
 
     /// Returns whether WASM upgrade attestation is currently required.
+    ///
+    /// This is the canonical public getter for the upgrade-gating flag.
+    /// `is_attestation_required` is retained only as a deprecated
+    /// backward-compatible alias and always returns the same value.
     ///
     /// Defaults to `false` on instances that have never explicitly set the flag.
     /// Dashboards and operator tooling can read this to show the current gate
