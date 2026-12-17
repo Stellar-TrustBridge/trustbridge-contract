@@ -314,6 +314,87 @@ mod tests {
     }
 
     #[test]
+    fn batch_verify_gate_covers_just_below_at_and_above_minimum() {
+        assert_eq!(BATCH_VERIFY_MIN_VERSION, Version::new(1, 1, 0));
+
+        let below = Version::new(1, 0, 9);
+        let at = Version::new(1, 1, 0);
+        let above_patch = Version::new(1, 1, 1);
+        let above_minor = Version::new(1, 2, 0);
+
+        assert!(!below.supports_batch_verify(), "1.0.9 is below 1.1.0");
+        assert!(at.supports_batch_verify(), "1.1.0 is exactly at the gate");
+        assert!(above_patch.supports_batch_verify(), "1.1.1 is above 1.1.0");
+        assert!(above_minor.supports_batch_verify(), "1.2.0 is above 1.1.0");
+
+        assert!(!below.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(at.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(above_patch.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert_eq!(
+            at.is_compatible_with(BATCH_VERIFY_MIN_VERSION),
+            at.supports_batch_verify()
+        );
+    }
+
+    #[test]
+    fn cross_contract_read_gate_covers_just_below_at_and_above_minimum() {
+        assert_eq!(CROSS_CONTRACT_READ_MIN_VERSION, Version::new(1, 0, 0));
+
+        let below = Version::new(0, 9, 9);
+        let at = Version::new(1, 0, 0);
+        let above_patch = Version::new(1, 0, 1);
+        let above_minor = Version::new(1, 1, 0);
+
+        assert!(
+            !below.supports_cross_contract_reads(),
+            "0.9.9 is below 1.0.0"
+        );
+        assert!(
+            at.supports_cross_contract_reads(),
+            "1.0.0 is exactly at the gate"
+        );
+        assert!(
+            above_patch.supports_cross_contract_reads(),
+            "1.0.1 is above 1.0.0"
+        );
+        assert!(
+            above_minor.supports_cross_contract_reads(),
+            "1.1.0 is above 1.0.0"
+        );
+
+        assert!(!below.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(at.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(above_patch.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert_eq!(
+            at.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION),
+            at.supports_cross_contract_reads()
+        );
+    }
+
+    #[test]
+    fn feature_gates_reject_major_version_incompatibility() {
+        // A lower major is rejected even when its minor/patch are far above
+        // the gate's minimum.
+        let lower_major = Version::new(0, 99, 99);
+        assert!(!lower_major.is_compatible_with(Version::new(1, 0, 0)));
+        assert!(!lower_major.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(!lower_major.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(!lower_major.supports_batch_verify());
+        assert!(!lower_major.supports_cross_contract_reads());
+
+        // A higher major satisfies a lower-major minimum at x.0.0.
+        let higher_major = Version::new(2, 0, 0);
+        assert!(higher_major.is_compatible_with(BATCH_VERIFY_MIN_VERSION));
+        assert!(higher_major.is_compatible_with(CROSS_CONTRACT_READ_MIN_VERSION));
+        assert!(higher_major.supports_batch_verify());
+        assert!(higher_major.supports_cross_contract_reads());
+
+        // Same-major ordering compares minor before patch.
+        assert!(!Version::new(1, 0, 99).is_compatible_with(Version::new(1, 1, 0)));
+        assert!(Version::new(1, 1, 0).is_compatible_with(Version::new(1, 0, 99)));
+    }
+
+    #[test]
     fn test_version_bumps() {
         let v1_2_3 = Version::new(1, 2, 3);
 

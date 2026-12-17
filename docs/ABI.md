@@ -2902,6 +2902,22 @@ tests in `src/version.rs` fail if either constant drifts:
 | `batch_verify` | `BATCH_VERIFY_MIN_VERSION` | `1.1.0` |
 | Cross-contract read surface | `CROSS_CONTRACT_READ_MIN_VERSION` | `1.0.0` |
 
+Gate boundary behavior (`supports_batch_verify` /
+`supports_cross_contract_reads`, pinned by unit tests in `src/version.rs`):
+
+| Gate | Just below minimum | At minimum | Just above minimum |
+|---|---:|---:|---:|
+| `batch_verify` (`1.1.0`) | `1.0.9` → `false` | `1.1.0` → `true` | `1.1.1` / `1.2.0` → `true` |
+| Cross-contract reads (`1.0.0`) | `0.9.9` → `false` | `1.0.0` → `true` | `1.0.1` / `1.1.0` → `true` |
+
+Major-version incompatibility overrides minor/patch ordering: a deployed
+version with a lower major returns `false` even if its minor/patch exceed the
+gate (`0.99.99` fails both gates), while a higher major satisfies a lower-major
+minimum at `x.0.0` (`2.0.0` passes both gates). Tests:
+`batch_verify_gate_covers_just_below_at_and_above_minimum`,
+`cross_contract_read_gate_covers_just_below_at_and_above_minimum`, and
+`feature_gates_reject_major_version_incompatibility` in `src/version.rs`.
+
 Compatibility is a version-order gate, not permission to make a breaking ABI
 change without review. Any breaking change requires a major `CONTRACT_VERSION`
 bump, an explicit migration story, and updated consumer minimums. Additive
