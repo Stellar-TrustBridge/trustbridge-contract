@@ -243,6 +243,34 @@ Key invariants enforced by `tests/counter_proofs.rs` (`cargo test --test counter
 
 ---
 
+## Verification percentage semantics (Issue #978)
+
+`src/utils.rs::calculate_verification_percentage(verified, total)` is the
+shared helper used by `BatchSummary::new` for `success_rate` and by dashboards
+deriving a percentage from `get_stats()` (`total`, `verified`). It never
+panics and always returns a value in `0..=100`:
+
+| Input | Result | Rule |
+|---|---:|---|
+| `total == 0` (any `verified`, including `u32::MAX`) | `0` | No division by zero; empty registry is 0% |
+| `verified == 0` (`total > 0`) | `0` | Nothing verified is 0% |
+| `verified >= total` (including `verified > total`) | `100` | Clamped to 100%, never overflows |
+| `0 < verified < total` | `0..=100` | Rounded half-up: `(verified * 100 + total / 2) / total` in `u64` |
+
+Examples: `1/2 = 50`, `1/3 = 33`, `2/3 = 67`, `1/6 = 17`, `5/6 = 83`,
+`1/200 = 1` (0.5% rounds up), `1/201 = 0` (0.4975% rounds down). Large `u32`
+values are computed through `u64` intermediates: `(u32::MAX / 2, u32::MAX) = 50`
+and `(u32::MAX, u32::MAX) = 100`.
+
+The public `Stats` / `HealthSnapshot` structs expose the raw `total` and
+`verified` counters, not the percentage; callers must derive it with these
+clamped semantics rather than dividing by `total` directly. Covered by
+`src/utils.rs` percentage unit tests and
+`tests/counter_proofs.rs::proof_percentage_from_stats_is_zero_total_safe_and_clamped`
+(`cargo test --lib utils::tests` and `cargo test --test counter_proofs`).
+
+---
+
 ## Migration from manual probing
 
 Replace five calls:

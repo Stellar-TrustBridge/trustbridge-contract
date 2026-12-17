@@ -256,7 +256,10 @@ must bump `schema_version`, update the checker, and update
 
 ### BatchSummary
 
-Returned by `batch_verify`. `success_rate` is an integer percentage.
+Returned by `batch_verify`. `success_rate` is an integer percentage clamped to
+`0..=100`: `0` when `total == 0`, `100` when `successful >= total`, otherwise
+rounded half-up (`calculate_verification_percentage` semantics in
+[CONTRACT_HEALTH.md](CONTRACT_HEALTH.md#verification-percentage-semantics-issue-978)).
 
 ```rust
 struct BatchSummary {

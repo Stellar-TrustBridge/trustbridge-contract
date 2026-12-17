@@ -838,6 +838,44 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_calculate_verification_percentage_zero_total_is_safe() {
+        assert_eq!(calculate_verification_percentage(0, 0), 0);
+        assert_eq!(calculate_verification_percentage(1, 0), 0);
+        assert_eq!(calculate_verification_percentage(u32::MAX, 0), 0);
+    }
+
+    #[test]
+    fn test_calculate_verification_percentage_clamps_verified_above_total() {
+        assert_eq!(calculate_verification_percentage(101, 100), 100);
+        assert_eq!(calculate_verification_percentage(u32::MAX, 1), 100);
+        assert_eq!(
+            calculate_verification_percentage(u32::MAX, u32::MAX - 1),
+            100
+        );
+        assert_eq!(calculate_verification_percentage(99, 100), 99);
+        assert_eq!(calculate_verification_percentage(1, 100), 1);
+    }
+
+    #[test]
+    fn test_calculate_verification_percentage_round_half_up_large_values() {
+        // Round-half-up boundary: 1/200 = 0.5% -> 1, 1/201 = 0.4975% -> 0.
+        assert_eq!(calculate_verification_percentage(1, 200), 1);
+        assert_eq!(calculate_verification_percentage(1, 201), 0);
+
+        // Large u32 values use u64 intermediates and never wrap.
+        assert_eq!(
+            calculate_verification_percentage(u32::MAX / 3, u32::MAX),
+            33
+        );
+        assert_eq!(
+            calculate_verification_percentage(u32::MAX - 1, u32::MAX),
+            100
+        );
+        assert_eq!(calculate_verification_percentage(0, u32::MAX), 0);
+        assert_eq!(calculate_verification_percentage(u32::MAX, u32::MAX), 100);
+    }
+
     // ── Event ID helper ───────────────────────────────────────────────────────
 
     /// `generate_event_id` packs the ledger timestamp into the high 32 bits and
