@@ -7139,6 +7139,79 @@ mod test {
     }
 
     #[test]
+    fn test_pending_rotation_lifecycle_is_safe_while_paused() {
+        let env = Env::default();
+        let (_admin, user, other, contract_id) = setup(&env);
+        setup_rotation(&env, &contract_id, &user);
+
+        env.mock_all_auths();
+        env.as_contract(&contract_id, || {
+            TrustBridgeContract::request_address_rotation(
+                env.clone(),
+                username(&env, "octocat"),
+                other.clone(),
+            )
+            .unwrap();
+            TrustBridgeContract::pause(env.clone(), PauseReason::SecurityIncident as u32)
+                .unwrap();
+        });
+
+        env.as_contract(&contract_id, || {
+            assert!(TrustBridgeContract::is_paused(env.clone()));
+            assert!(
+                TrustBridgeContract::get_pending_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                )
+                .is_some(),
+                "pause must not erase or hide an existing pending rotation"
+            );
+            assert_eq!(
+                TrustBridgeContract::execute_address_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                ),
+                Err(ContractError::Paused)
+            );
+            assert_eq!(
+                TrustBridgeContract::request_address_rotation(
+                    env.clone(),
+                    username(&env, "octocat"),
+                    Address::generate(&env),
+                ),
+                Err(ContractError::Paused)
+            );
+        });
+
+        env.mock_all_auths();
+        env.as_contract(&contract_id, || {
+            TrustBridgeContract::cancel_address_rotation(
+                env.clone(),
+                user.clone(),
+                username(&env, "octocat"),
+            )
+            .unwrap();
+        });
+
+        env.as_contract(&contract_id, || {
+            assert!(
+                TrustBridgeContract::get_pending_rotation(
+                    env.clone(),
+                    username(&env, "octocat")
+                )
+                .is_none(),
+                "the holder must be able to cancel while paused"
+            );
+            assert_eq!(
+                TrustBridgeContract::get_address(env.clone(), username(&env, "octocat"))
+                    .unwrap()
+                    .stellar_address,
+                user
+            );
+        });
+    }
+
+    #[test]
     fn test_rotation_requires_a_registered_username() {
         let env = Env::default();
         let (_admin, _user, other, contract_id) = setup(&env);
