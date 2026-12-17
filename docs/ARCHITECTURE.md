@@ -554,6 +554,18 @@ See `src/version.rs::tests::migrate_rejects_equal_target_tuple_comparison` and
 `migrate_rejects_lower_target_across_all_tuple_positions` for the automated
 proof covering all three tuple positions.
 
+### Version bump arithmetic and overflow
+
+`Version::bump_patch`, `bump_minor`, and `bump_major` reset lower components to
+zero (`x.y.(z+1)`, `x.(y+1).0`, `(x+1).0.0`) and return
+`Result<Version, ContractError>`. If the incremented component is already
+`u32::MAX`, the helper returns `InvalidVersion` (code 9) instead of wrapping to
+`0`, so a version bump can never move backwards into an equal or older tuple.
+Tuple serialization is lossless through `to_tuple` / `from_tuple` for the full
+`u32` range, and `v1_0_0()` returns `(1, 0, 0)`. Covered by
+`src/version.rs::tests::test_version_bumps*`,
+`test_version_tuple_roundtrip*`, and `tests/migration_registry.rs`.
+
 ## Migration Step Registry (Issue #858)
 
 `src/version.rs` owns `Version`, `MigrationState`, and `CompatibilityInfo`;

@@ -9,7 +9,7 @@ const CONTRIBUTING: &str = include_str!("../docs/CONTRIBUTING.md");
 const VERSION_SRC: &str = include_str!("../src/version.rs");
 const STORAGE_SRC: &str = include_str!("../src/storage.rs");
 
-use trustbridge_contract::Version;
+use trustbridge_contract::{ContractError, Version};
 
 /// Happy path: the registry template is present everywhere a Wave operator or
 /// contributor will look, and forward semver is recognized as a migration.
@@ -44,4 +44,27 @@ fn lower_target_is_not_a_registered_migration() {
     assert!(!Version::new(3, 1, 2).needs_migration(Version::new(2, 9, 9)));
     assert!(!Version::new(1, 0, 1).needs_migration(Version::new(0, 9, 9)));
     assert!(ARCHITECTURE.contains("Lower target"));
+}
+
+/// Failure path 3 — bumping a component at `u32::MAX` returns the defined
+/// `InvalidVersion` error instead of wrapping into a tuple that would look
+/// like a forward migration.
+#[test]
+fn version_bump_overflow_is_rejected_without_wrapping() {
+    assert_eq!(
+        Version::new(u32::MAX, 0, 0).bump_major(),
+        Err(ContractError::InvalidVersion)
+    );
+    assert_eq!(
+        Version::new(1, u32::MAX, 0).bump_minor(),
+        Err(ContractError::InvalidVersion)
+    );
+    assert_eq!(
+        Version::new(1, 2, u32::MAX).bump_patch(),
+        Err(ContractError::InvalidVersion)
+    );
+    assert_eq!(
+        Version::from_tuple(Version::new(2, 7, 13).to_tuple()),
+        Version::new(2, 7, 13)
+    );
 }
