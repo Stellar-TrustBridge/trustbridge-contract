@@ -272,6 +272,15 @@ for the complete specification, and
 [tests/extend_registry_ttl.rs](../tests/extend_registry_ttl.rs) for the
 contract-side behaviour these batches rely on.
 
+Rent extension is deliberately state-preserving: it only bumps the canonical
+`reg` entry for a registered username. It does not clear, rewrite, or consume
+the username's separate `PENDING_REVERIFY_KEY` (`pend_rev`) advisory flag.
+Keepers therefore must not treat TTL work as a re-verification action, and
+pending-reverify users remain discoverable through `get_pending_reverify` after
+an extension batch. This invariant is pinned by
+`test_extend_registry_ttl_preserves_pending_reverify_key` in
+[tests/extend_registry_ttl.rs](../tests/extend_registry_ttl.rs).
+
 > **Do not copy the number into a keeper.** `scripts/ttl_keeper.sh` reads the
 > cap out of `src/batch.rs` at startup and refuses to run if it cannot. A
 > hard-coded batch size keeps sending oversized batches after the contract
