@@ -12,12 +12,14 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    symbol_short, testutils::Address as _, testutils::Ledger as _, Address, Env, String, Vec,
+    symbol_short,
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    Address, Env, IntoVal, String, Vec,
 };
 
 use trustbridge_contract::{
-    BatchConfig, ContractError, Role, TrustBridgeContract, VerifierAllowEntry, MAX_VERIFIERS,
-    MAX_WRITE_BATCH,
+    BatchConfig, ContractError, Role, TrustBridgeContract, TrustBridgeContractClient,
+    VerifierAllowEntry, MAX_VERIFIERS, MAX_WRITE_BATCH,
 };
 
 fn setup_test_env() -> (Env, Address, Address, Address, Address) {
@@ -255,6 +257,44 @@ fn test_integration_bot_status_read() {
 // ── Verify rate limit reset on ledger rollover (Issue #292) ────────────────
 
 #[test]
+fn test_verify_limit_default_admin_round_trip_and_zero() {
+    let (env, _admin, _user1, _user2, contract_id) = setup_test_env();
+    let client = TrustBridgeContractClient::new(&env, &contract_id);
+
+    assert_eq!(client.get_verify_limit(), 20);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_verify_limit(env.clone(), 7).unwrap();
+        assert_eq!(TrustBridgeContract::get_verify_limit(env.clone()), 7);
+
+        // Zero is a valid configuration that disables the per-ledger check.
+        TrustBridgeContract::set_verify_limit(env.clone(), 0).unwrap();
+        assert_eq!(TrustBridgeContract::get_verify_limit(env.clone()), 0);
+    });
+}
+
+#[test]
+fn test_set_verify_limit_rejects_non_admin() {
+    let (env, _admin, _user1, _user2, contract_id) = setup_test_env();
+    let random = Address::generate(&env);
+    let client = TrustBridgeContractClient::new(&env, &contract_id);
+
+    env.mock_auths(&[MockAuth {
+        address: &random,
+        invoke: &MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "set_verify_limit",
+            args: (7u32,).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+
+    assert!(client.try_set_verify_limit(&7).is_err());
+    assert_eq!(client.get_verify_limit(), 20);
+}
+
+#[test]
 fn test_verify_rate_limit_resets_on_new_ledger() {
     let (env, _admin, _user1, _user2, contract_id) = setup_test_env();
     let verifier = Address::generate(&env);
@@ -265,6 +305,7 @@ fn test_verify_rate_limit_resets_on_new_ledger() {
         TrustBridgeContract::set_role(env.clone(), verifier.clone(), Role::Verifier).unwrap();
         // Set a low rate limit for testing
         TrustBridgeContract::set_verify_limit(env.clone(), 2).unwrap();
+        assert_eq!(TrustBridgeContract::get_verify_limit(env.clone()), 2);
 
         // Register test users
         for i in 1..=5 {

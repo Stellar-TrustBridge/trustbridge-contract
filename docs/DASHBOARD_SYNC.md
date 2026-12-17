@@ -514,6 +514,24 @@ the same canonical fold (ASCII lower-case, homoglyphs rejected at registration).
 There is no `next_cursor` / `has_more`: this is offset arithmetic over the flat
 registry index, bounded to `limit` entries per call.
 
+**Indexer polling alternative:** Because there is no dedicated event, run a
+full reconciliation on a timer even if lifecycle events are also consumed. For
+example, poll every five minutes (choose the interval for the required freshness
+and available RPC budget). At the start of each sweep, read `get_stats().total`
+and `get_health_probes().index_gen`; scan from offset zero with a limit of 100,
+advancing by 100 until the offset reaches the total. Do not stop at an empty
+page, since matches are sparse. If `index_gen` changes during the scan, discard
+the partial set and restart at offset zero. Only reconcile the mirrored pending
+set after a complete sweep. A successful page has the shape
+`["alice", "octocat"]` and contains usernames only.
+
+Treat polling errors as errors, not an empty result: `NotInitialized` (code 2)
+means verify the contract ID and initialization; `InvalidBatchSize` (code 14)
+means use a limit no greater than 100; `NetworkMismatch` (code 30) means point
+the client at the matching network. Correct the cause before retrying. The
+subgraph polling example is in
+[`docs/subgraph/README.md`](subgraph/README.md#sync-flow--caveats).
+
 **Event hooks** (there is no dedicated pending-reverify event; use these to
 invalidate a local mirror, then reconcile with the page API):
 

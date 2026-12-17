@@ -1335,6 +1335,18 @@ the flag is advisory for Wave re-verification queues, **not** an export/attestat
 gate (Issue #864). See
 [STORAGE_KEYS.md § PENDING_REVERIFY_KEY lifecycle](STORAGE_KEYS.md#pending_reverify_key-lifecycle-issue-852).
 
+**Indexer polling alternative:** Since setting or clearing the flag emits no
+event, schedule a full poll independently of event delivery; for example, every
+five minutes, adjusted for the desired detection latency and RPC budget. For
+each sweep, start at offset zero, read `get_stats().total` and
+`get_health_probes().index_gen`, then request pages with `limit = 100`. Advance
+by 100 even when a page is empty, because pages are sparse. If `index_gen`
+differs at the end, discard the partial scan and restart from zero. Reconcile
+the indexed pending set only after a complete sweep. A page returns only
+canonical usernames, e.g. `["alice", "octocat"]`. The subgraph
+[README](subgraph/README.md) has the example schedule and cross-document
+polling guidance.
+
 #### Limit boundaries (Issue #847)
 
 | Input | Behavior |
@@ -1372,6 +1384,11 @@ retry with `limit <= 100`.
   chain; use `get_pending_reverify` as the authoritative Wave poll API (see
   [EVENT_INDEXING.md](EVENT_INDEXING.md#pending-re-verification-signals-and-poll-api)
   and [docs/subgraph/README.md](subgraph/README.md)).
+- **Polling failures:** `NotInitialized` (2) is a contract-ID/initialization
+  problem, not an empty queue; `InvalidBatchSize` (14) requires a limit at or
+  below 100; `NetworkMismatch` (30) requires selecting the matching network.
+  Correct the condition before resuming the poll; see
+  [DASHBOARD_SYNC.md § Consumer flow for pending reverify pages](DASHBOARD_SYNC.md#consumer-flow-for-pending-reverify-pages-issue-866).
 
 ```bash
 stellar contract invoke --id $ID --network testnet \

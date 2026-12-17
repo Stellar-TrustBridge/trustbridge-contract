@@ -431,12 +431,22 @@ stellar contract invoke --id $CONTRACT_ID --network testnet \
 - Start at `offset = 0`, `limit = 100` (`MAX_PAGE_LIMIT`; `limit = 0` uses
   `DEFAULT_PAGE_LIMIT = 20`) and advance `offset += limit` until
   `offset >= get_stats().total`.
+- Run complete polls on a timer independently of event delivery. For example,
+  a five-minute cadence is a starting point, not a protocol requirement; tune
+  it to the desired detection latency and RPC budget. The return value is a
+  sparse list of usernames, so an empty page is not the end of the scan.
 - Check `get_health_probes().index_gen` before and after a multi-page poll; if
   `index_gen` changed mid-scan (from a `remove` or `rename`), restart from
-  `offset = 0`.
+  `offset = 0` and discard the partial results. Reconcile the mirrored pending
+  set only after a complete scan. The result contains canonical usernames
+  only, e.g. `["alice", "octocat"]`.
 - Handle the three documented `Fatal` errors: `NotInitialized` (`2`),
   `InvalidBatchSize` (`14`, `limit > 100`), and `NetworkMismatch` (`30`). See
   [ABI.md § Error codes & integrator notes for `get_pending_reverify`](ABI.md#error-codes--integrator-notes-for-get_pending_reverify).
+- These failures are not empty-queue results: check initialization/contract ID
+  for code 2, lower the limit for code 14, and select the correct network for
+  code 30 before retrying. The subgraph indexer's polling fallback is documented
+  in [`docs/subgraph/README.md`](subgraph/README.md#sync-flow--caveats).
 
 ---
 
