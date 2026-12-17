@@ -59,6 +59,14 @@ pub fn is_empty(s: &String) -> bool {
 
 /// Check if a string is empty or contains only ASCII whitespace.
 ///
+/// ASCII whitespace is space, tab, line feed, carriage return, vertical tab,
+/// and form feed (`u8::is_ascii_whitespace`). Any non-ASCII byte — including
+/// Unicode whitespace such as NBSP (U+00A0) or ideographic space (U+3000),
+/// zero-width characters (U+200B, U+200C, U+200D), word joiner (U+2060), and
+/// BOM (U+FEFF) — returns `false`, as does any string longer than the stack
+/// buffer. Usernames are validated separately by [`is_valid_github_username`],
+/// which rejects every non-ASCII byte.
+///
 /// Staged: not yet wired into a call site in `lib.rs` — intended for a
 /// display-name validation layer that is tracked but not yet shipped.
 #[allow(dead_code)] // Issue #248: covered by tests; staged for display-name validation.
@@ -298,6 +306,105 @@ mod tests {
         assert!(is_empty_or_whitespace(&s(&env, "")));
         assert!(is_empty_or_whitespace(&s(&env, "   ")));
         assert!(!is_empty_or_whitespace(&s(&env, "hello")));
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_ascii_whitespace() {
+        let env = Env::default();
+        for value in ["", " ", "\t", "\n", "\r", "\x0b", "\x0c", " \t\r\n\x0b\x0c"] {
+            assert!(
+                is_empty_or_whitespace(&s(&env, value)),
+                "ASCII whitespace-only input must be empty-or-whitespace: {value:?}"
+            );
+        }
+        for value in ["hello", " hello", "hello ", "a b", "-", "0"] {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "visible input must not be treated as whitespace: {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_rejects_unicode_and_invisible_chars() {
+        let env = Env::default();
+        let invisible = [
+            ("NBSP", "\u{00A0}"),
+            ("NBSP run", "\u{00A0}\u{00A0}"),
+            ("ideographic space", "\u{3000}"),
+            ("zero-width space", "\u{200B}"),
+            ("zero-width non-joiner", "\u{200C}"),
+            ("zero-width joiner", "\u{200D}"),
+            ("word joiner", "\u{2060}"),
+            ("BOM", "\u{FEFF}"),
+        ];
+        for (desc, value) in invisible {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "{desc} is non-ASCII and must not be treated as ASCII whitespace"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_mixed_visible_and_invisible() {
+        let env = Env::default();
+        for value in [
+            "alice\u{200B}",
+            "\u{200B}alice",
+            "al\u{200D}ice",
+            "\u{00A0}alice",
+            "alice\u{3000}",
+            "\u{FEFF}alice",
+            "alice\u{2060}",
+            " \u{00A0} ",
+            "\t\u{200B}\n",
+        ] {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "mixed visible/invisible input must not be whitespace-only: {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_username_validation_rejects_invisible_only_names() {
+        let env = Env::default();
+        let invisible_only = [
+            ("NBSP only", "\u{00A0}"),
+            ("NBSP run only", "\u{00A0}\u{00A0}"),
+            ("ideographic space only", "\u{3000}"),
+            ("zero-width space only", "\u{200B}"),
+            ("zero-width non-joiner only", "\u{200C}"),
+            ("zero-width joiner only", "\u{200D}"),
+            ("word joiner only", "\u{2060}"),
+            ("BOM only", "\u{FEFF}"),
+            (
+                "mixed invisible only",
+                "\u{00A0}\u{200B}\u{200C}\u{200D}\u{2060}\u{3000}\u{FEFF}",
+            ),
+            ("ASCII spaces only", " \t\n\r"),
+        ];
+        for (desc, value) in invisible_only {
+            assert!(
+                !is_valid_github_username(&s(&env, value)),
+                "{desc} username must be rejected: {value:?}"
+            );
+        }
+        for value in [
+            "alice\u{200B}",
+            "\u{200B}alice",
+            "al\u{200D}ice",
+            "\u{00A0}alice",
+            "\u{FEFF}alice",
+        ] {
+            assert!(
+                !is_valid_github_username(&s(&env, value)),
+                "mixed visible/invisible username must be rejected: {value:?}"
+            );
+        }
+        assert!(is_valid_github_username(&s(&env, "alice")));
+        assert!(is_valid_github_username(&s(&env, "Alice_01-test")));
     }
 
     // ── Stack-buffer boundaries (mutation-testing gaps, Issue #574) ──────────

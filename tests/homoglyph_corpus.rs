@@ -325,6 +325,52 @@ fn test_invisible_characters_at_any_position_rejected() {
     );
 }
 
+/// Invisible-only and Unicode-whitespace-only names render blank in operator
+/// tooling. They must be rejected before storage, as must invisible characters
+/// mixed into otherwise-visible ASCII names (Issue #980).
+#[test]
+fn test_invisible_only_usernames_rejected() {
+    let env = Env::default();
+
+    let invisible_only = [
+        ("No-break space only", "\u{00A0}"),
+        ("No-break space run only", "\u{00A0}\u{00A0}"),
+        ("Ideographic space only", "\u{3000}"),
+        ("Zero-width space only", "\u{200B}"),
+        ("Zero-width non-joiner only", "\u{200C}"),
+        ("Zero-width joiner only", "\u{200D}"),
+        ("Word joiner only", "\u{2060}"),
+        ("BOM only", "\u{FEFF}"),
+        (
+            "Mixed invisible only",
+            "\u{00A0}\u{200B}\u{200C}\u{200D}\u{2060}\u{3000}\u{FEFF}",
+        ),
+        ("ASCII whitespace only", " \t\n\r"),
+    ];
+
+    for (desc, username) in invisible_only {
+        assert!(
+            !is_valid_github_username(&s(&env, username)),
+            "{desc} ({username:?}) must be rejected"
+        );
+    }
+
+    let mixed_visible_invisible = [
+        ("NBSP suffix", "alice\u{00A0}"),
+        ("Ideographic space prefix", "\u{3000}alice"),
+        ("BOM prefix", "\u{FEFF}alice"),
+        ("Zero-width space infix", "al\u{200B}ice"),
+        ("Word joiner suffix", "alice\u{2060}"),
+    ];
+
+    for (desc, username) in mixed_visible_invisible {
+        assert!(
+            !is_valid_github_username(&s(&env, username)),
+            "{desc} ({username:?}) must be rejected"
+        );
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // § Bidirectional Text Override Marks
 // ═══════════════════════════════════════════════════════════════════════════

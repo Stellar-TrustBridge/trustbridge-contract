@@ -842,6 +842,28 @@ is blocked before it reaches storage, regardless of how it renders. The corpus
 tests validate this property against 100+ known confusable characters and ensure
 no bypass path exists at the `register()` entry point.
 
+### Invisible-only and Unicode-whitespace usernames (Issue #980)
+
+`utils::is_empty_or_whitespace` is a byte-wise **ASCII-only** helper: it returns
+`true` for empty input or only ASCII whitespace (`space`, `\t`, `\n`, `\r`,
+vertical tab, form feed), and `false` for non-ASCII Unicode whitespace,
+zero-width characters, and BOM — including NBSP (U+00A0), ideographic space
+(U+3000), zero-width space (U+200B), zero-width non-joiner/joiner
+(U+200C/U+200D), word joiner (U+2060), and BOM (U+FEFF). Mixed visible and
+invisible input is not whitespace-only either.
+
+Username validation is the security boundary for invisible-only names:
+`is_valid_github_username` rejects every non-ASCII byte before storage, so names
+consisting only of NBSP, ideographic space, zero-width characters, or BOM — or
+those characters mixed with visible ASCII — fail with `InvalidUsername` (code
+7) and can never reach registration or operator tooling. ASCII whitespace-only
+names are rejected too. Tests pinning these cases live in `src/utils.rs`
+(`test_is_empty_or_whitespace_*`,
+`test_username_validation_rejects_invisible_only_names`) and
+`tests/homoglyph_corpus.rs` (`test_invisible_only_usernames_rejected`).
+
+Reproduce: `cargo test --lib utils` and `cargo test --test homoglyph_corpus`.
+
 ### Pending reverify username queries (Issue #862)
 
 Wave address-change protections rely on the reverify queue being keyed by the
