@@ -119,6 +119,35 @@ See [Topic Classification](#topic-classification) below.
 
 ---
 
+## Audit event ID format (`generate_event_id`, Issue #979)
+
+`utils::generate_event_id(env, nonce) -> u64` builds the timestamped audit-trail
+id packed into a single `u64`:
+
+```text
+id = (ledger_timestamp << 32) | nonce
+```
+
+- **High 32 bits:** the low 32 bits of `env.ledger().timestamp()`.
+- **Low 32 bits:** the `u32` `nonce` supplied by the caller.
+
+The function is deterministic: the same ledger timestamp and nonce always return
+the same id. Within a single ledger timestamp, two events are unique only when
+they carry different nonces; across ledgers, timestamps differ, so the same
+nonce yields different ids. Event type and call site are **not** mixed into the
+id automatically, so callers sharing a timestamp must allocate disjoint nonces
+(for example, per-event-type nonce ranges or a monotonic counter). Reusing a
+nonce for two events in the same ledger timestamp intentionally produces the
+same id and would cause indexers to drop or merge one of them.
+
+This helper id is for local audit-log events and is distinct from the stable
+delivery event id (`{network_id}:{contract_id}:{ledger_sequence}:{tx_hash}:{event_index}`)
+described in [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md). See the unit tests in
+`src/utils.rs` (`test_generate_event_id_*`) for same-ledger, cross-ledger,
+event-type, determinism, and boundary coverage.
+
+---
+
 ## Cold Start vs. Cursor Resume
 
 ### Cold start (no cursor on disk)

@@ -59,6 +59,14 @@ pub fn is_empty(s: &String) -> bool {
 
 /// Check if a string is empty or contains only ASCII whitespace.
 ///
+/// ASCII whitespace is space, tab, line feed, carriage return, vertical tab,
+/// and form feed (`u8::is_ascii_whitespace`). Any non-ASCII byte — including
+/// Unicode whitespace such as NBSP (U+00A0) or ideographic space (U+3000),
+/// zero-width characters (U+200B, U+200C, U+200D), word joiner (U+2060), and
+/// BOM (U+FEFF) — returns `false`, as does any string longer than the stack
+/// buffer. Usernames are validated separately by [`is_valid_github_username`],
+/// which rejects every non-ASCII byte.
+///
 /// Staged: not yet wired into a call site in `lib.rs` — intended for a
 /// display-name validation layer that is tracked but not yet shipped.
 #[allow(dead_code)] // Issue #248: covered by tests; staged for display-name validation.
@@ -258,6 +266,12 @@ pub fn calculate_verification_percentage(verified: u32, total: u32) -> u32 {
 
 /// Generate a timestamped event ID for audit trails.
 ///
+/// Format: `(env.ledger().timestamp() << 32) | (nonce as u64)` — the ledger
+/// timestamp occupies the high 32 bits and the caller-supplied nonce occupies
+/// the low 32 bits. Deterministic for the same `(timestamp, nonce)`; callers
+/// that emit multiple events in one ledger timestamp must pass distinct nonces
+/// to keep ids unique. See `docs/EVENT_INDEXING.md` for the full contract.
+///
 /// Staged: not yet wired into a call site — intended for a deduplicated
 /// audit-log path that assigns unique IDs to emitted events.
 #[allow(dead_code)] // Issue #248: covered by tests; staged for audit-log event-ID assignment.
@@ -292,6 +306,105 @@ mod tests {
         assert!(is_empty_or_whitespace(&s(&env, "")));
         assert!(is_empty_or_whitespace(&s(&env, "   ")));
         assert!(!is_empty_or_whitespace(&s(&env, "hello")));
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_ascii_whitespace() {
+        let env = Env::default();
+        for value in ["", " ", "\t", "\n", "\r", "\x0b", "\x0c", " \t\r\n\x0b\x0c"] {
+            assert!(
+                is_empty_or_whitespace(&s(&env, value)),
+                "ASCII whitespace-only input must be empty-or-whitespace: {value:?}"
+            );
+        }
+        for value in ["hello", " hello", "hello ", "a b", "-", "0"] {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "visible input must not be treated as whitespace: {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_rejects_unicode_and_invisible_chars() {
+        let env = Env::default();
+        let invisible = [
+            ("NBSP", "\u{00A0}"),
+            ("NBSP run", "\u{00A0}\u{00A0}"),
+            ("ideographic space", "\u{3000}"),
+            ("zero-width space", "\u{200B}"),
+            ("zero-width non-joiner", "\u{200C}"),
+            ("zero-width joiner", "\u{200D}"),
+            ("word joiner", "\u{2060}"),
+            ("BOM", "\u{FEFF}"),
+        ];
+        for (desc, value) in invisible {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "{desc} is non-ASCII and must not be treated as ASCII whitespace"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_empty_or_whitespace_mixed_visible_and_invisible() {
+        let env = Env::default();
+        for value in [
+            "alice\u{200B}",
+            "\u{200B}alice",
+            "al\u{200D}ice",
+            "\u{00A0}alice",
+            "alice\u{3000}",
+            "\u{FEFF}alice",
+            "alice\u{2060}",
+            " \u{00A0} ",
+            "\t\u{200B}\n",
+        ] {
+            assert!(
+                !is_empty_or_whitespace(&s(&env, value)),
+                "mixed visible/invisible input must not be whitespace-only: {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_username_validation_rejects_invisible_only_names() {
+        let env = Env::default();
+        let invisible_only = [
+            ("NBSP only", "\u{00A0}"),
+            ("NBSP run only", "\u{00A0}\u{00A0}"),
+            ("ideographic space only", "\u{3000}"),
+            ("zero-width space only", "\u{200B}"),
+            ("zero-width non-joiner only", "\u{200C}"),
+            ("zero-width joiner only", "\u{200D}"),
+            ("word joiner only", "\u{2060}"),
+            ("BOM only", "\u{FEFF}"),
+            (
+                "mixed invisible only",
+                "\u{00A0}\u{200B}\u{200C}\u{200D}\u{2060}\u{3000}\u{FEFF}",
+            ),
+            ("ASCII spaces only", " \t\n\r"),
+        ];
+        for (desc, value) in invisible_only {
+            assert!(
+                !is_valid_github_username(&s(&env, value)),
+                "{desc} username must be rejected: {value:?}"
+            );
+        }
+        for value in [
+            "alice\u{200B}",
+            "\u{200B}alice",
+            "al\u{200D}ice",
+            "\u{00A0}alice",
+            "\u{FEFF}alice",
+        ] {
+            assert!(
+                !is_valid_github_username(&s(&env, value)),
+                "mixed visible/invisible username must be rejected: {value:?}"
+            );
+        }
+        assert!(is_valid_github_username(&s(&env, "alice")));
+        assert!(is_valid_github_username(&s(&env, "Alice_01-test")));
     }
 
     // ── Stack-buffer boundaries (mutation-testing gaps, Issue #574) ──────────
@@ -866,5 +979,99 @@ mod tests {
         let id_a = generate_event_id(&env, 1);
         let id_b = generate_event_id(&env, 2);
         assert_ne!(id_a, id_b);
+    }
+
+    /// Every distinct nonce in one ledger timestamp produces a distinct id.
+    #[test]
+    fn test_generate_event_id_unique_within_same_ledger() {
+        let env = Env::default();
+        env.ledger().set_timestamp(555);
+        let mut ids = [0u64; 16];
+        for (index, slot) in ids.iter_mut().enumerate() {
+            *slot = generate_event_id(&env, index as u32);
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(
+                    ids[i], ids[j],
+                    "nonces {i} and {j} collided in the same ledger timestamp"
+                );
+            }
+        }
+    }
+
+    /// The same nonce in different ledger timestamps must produce different
+    /// ids, so events from different ledgers cannot collide.
+    #[test]
+    fn test_generate_event_id_unique_across_ledgers() {
+        let env = Env::default();
+        let mut ids = [0u64; 4];
+        for (index, slot) in ids.iter_mut().enumerate() {
+            env.ledger().set_timestamp(1000 + index as u64);
+            *slot = generate_event_id(&env, 42);
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                assert_ne!(
+                    ids[i], ids[j],
+                    "same nonce collided across different ledger timestamps"
+                );
+            }
+        }
+    }
+
+    /// Distinct event types/call sites must allocate distinct nonce ranges in
+    /// the same ledger; their ids remain unique and deterministic per site.
+    #[test]
+    fn test_generate_event_id_unique_across_event_types() {
+        let env = Env::default();
+        env.ledger().set_timestamp(900);
+        // Simulated call-site namespaces for distinct event types.
+        let registered_0 = generate_event_id(&env, 1);
+        let verified_0 = generate_event_id(&env, 1_001);
+        let removed_0 = generate_event_id(&env, 2_001);
+        let registered_1 = generate_event_id(&env, 2);
+
+        assert_ne!(registered_0, verified_0);
+        assert_ne!(registered_0, removed_0);
+        assert_ne!(verified_0, removed_0);
+        assert_ne!(registered_0, registered_1);
+        assert_eq!(registered_0, generate_event_id(&env, 1));
+        assert_eq!(verified_0, generate_event_id(&env, 1_001));
+    }
+
+    /// Same ledger timestamp and same nonce is deterministic.
+    #[test]
+    fn test_generate_event_id_is_deterministic_for_same_input() {
+        let env = Env::default();
+        env.ledger().set_timestamp(123_456);
+        let first = generate_event_id(&env, 77);
+        let second = generate_event_id(&env, 77);
+        assert_eq!(first, second);
+        assert_eq!(first, (123_456u64 << 32) | 77);
+    }
+
+    #[test]
+    fn test_generate_event_id_boundary_values() {
+        let env = Env::default();
+
+        env.ledger().set_timestamp(0);
+        assert_eq!(generate_event_id(&env, 0), 0);
+        assert_eq!(generate_event_id(&env, u32::MAX), u32::MAX as u64);
+
+        env.ledger().set_timestamp(u32::MAX as u64);
+        assert_eq!(
+            generate_event_id(&env, u32::MAX),
+            u64::MAX,
+            "max timestamp and max nonce fill all 64 bits"
+        );
+        assert_eq!(
+            generate_event_id(&env, 0),
+            (u32::MAX as u64) << 32
+        );
+        assert_ne!(
+            generate_event_id(&env, u32::MAX),
+            generate_event_id(&env, u32::MAX - 1)
+        );
     }
 }
