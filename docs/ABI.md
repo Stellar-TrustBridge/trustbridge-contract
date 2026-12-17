@@ -2715,12 +2715,18 @@ expiry is wrong. Do not enable mid-Wave without a live attestation.
 ### `get_attestation_required() -> bool`
 
 Returns whether WASM attestation is required before `upgrade` and multisig
-`execute_upgrade`. Defaults to `false`.
+`execute_upgrade`. Defaults to `false`. This is the canonical getter.
 
 | | |
 |---|---|
 | **Auth** | None |
 | **Mutates** | No |
+
+**Deprecated alias decision (Issue #972):** `is_attestation_required()` remains
+callable for backward compatibility as a deprecated alias of
+`get_attestation_required()` and returns the exact same stored flag. It is not a
+separate ABI surface; new integrations, dashboards, and operator tooling must
+use `get_attestation_required()`.
 
 Pair this read with `get_health().attestation_present`: that field only reports
 whether an attestation is currently live, not whether it is required. The
