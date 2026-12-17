@@ -215,6 +215,12 @@ stellar contract get_wasm_hash \
   --id $CONTRACT_ID \
   --network mainnet
 
+# Compare the locally built hash against on-chain provenance (read-only)
+# Use the hash pinned in wasm-hash.pin as WASM_HASH.
+make assert-build CONTRACT_ID=$CONTRACT_ID NETWORK=mainnet WASM_HASH=<pinned-hash>
+# Expected: Ok(()) — a mismatch is ProvenanceMismatch (37); a fresh instance
+# that has never been upgraded returns ProvenanceMissing (36), not a mismatch.
+
 # Repeat after every deploy or WASM upgrade (read-only, no admin key)
 stellar contract invoke --id $CONTRACT_ID --network mainnet --send=no -- get_health_probes
 # Happy path: paused=false, admin_set=true, index_gen unchanged from the recorded baseline
@@ -750,6 +756,10 @@ See [STORAGE_RENT.md](STORAGE_RENT.md) for how simulation fits into the broader 
    [CONTRACT_HEALTH.md](CONTRACT_HEALTH.md) (initialized?, admin set?, stats
    sane?, optional Horizon lag)
 6. Record the post-deploy/upgrade `get_health_probes` result using the recipe below
+7. Run `make assert-build CONTRACT_ID=$CONTRACT_ID NETWORK=$NETWORK WASM_HASH=<pinned-hash>`
+   after every deploy or upgrade to confirm on-chain provenance matches the
+   locally built artifact (`Ok(())`; `ProvenanceMismatch` code 37 on drift;
+   `ProvenanceMissing` code 36 on a never-upgraded instance)
 
 ### Post-deploy health probe (Issue #863)
 
@@ -914,7 +924,7 @@ Before deploying or merging contract changes, verify every item:
 - [ ] **Automated Hash Pin Tests Pass**: Ran `make wasm-hash-pin-test` (and `cargo test --test wasm_hash_pin`) to ensure verification logic invariants hold.
 - [ ] **Atomic Commit**: `wasm-hash.pin` is committed in the same commit / PR as the contract code change.
 - [ ] **PR Documentation**: Before and after SHA-256 hashes are recorded in the PR description.
-- [ ] **On-Chain Post-Deploy Match**: After deploying, fetched bytecode (`stellar contract fetch`) matches `wasm-hash.pin`.
+- [ ] **On-Chain Post-Deploy Match**: After deploying, fetched bytecode (`stellar contract fetch`) matches `wasm-hash.pin`, and `make assert-build` returns `Ok(())` (or `ProvenanceMissing` on a never-upgraded fresh instance).
 
 ### Rotating pins after intentional WASM changes
 
