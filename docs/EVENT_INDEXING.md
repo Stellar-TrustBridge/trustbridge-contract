@@ -10,6 +10,18 @@ Related docs: [README](../README.md) · [ARCHITECTURE](ARCHITECTURE.md) ·
 
 ## Overview
 
+### Event domain constants (Issue #226)
+
+Every domain-bearing event carries an `EventDomain` envelope with:
+`contract_id`, `network_id`, `contract_version`, and `domain_version`.
+The envelope schema version is `EVENT_DOMAIN_VERSION = 1`.
+
+Emergency lifecycle events use `EMERGENCY_DOMAIN_TOPIC = "emergency_domain"`
+as their shared emergency-topic name and include the same `EventDomain`
+fixture on `EmergencyPausedEvent` and `EmergencyClearedEvent`. Indexers must
+deduplicate and reconcile by the tuple `(network_id, contract_id, ledger_sequence,
+tx_hash, event_index)` rather than payload fields alone.
+
 TrustBridge contract state is best consumed through its event stream rather than
 repeated full-registry exports. Events are cheaper to read, capture every mutation
 atomically, and include enough context (topic symbol, ledger sequence, tx hash) for

@@ -1,11 +1,14 @@
 //! Public oracle verification clock-skew boundaries (Issue #854).
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _},
-    Address, Bytes, BytesN, Env, String, Vec,
+    Address, BytesN, Env, String, Vec,
 };
 use trustbridge_contract::{
-    ContractError, OracleProof, TrustBridgeContract, TrustBridgeContractClient,
+    ownership_message, ContractError, OracleProof, TrustBridgeContract,
+    TrustBridgeContractClient,
 };
+use ed25519_dalek::{Signer, SigningKey};
+use sha2::{Digest, Sha256};
 
 // Offline test-only Ed25519 vector, using the same public fixture key as
 // src/oracle_proof.rs. The signed message binds the username, address and expiry.
@@ -25,7 +28,8 @@ const SIG: [u8; 64] = [
 fn check_boundary(now: u64, signed_expiry: u64, paused: bool, expected: Result<(), ContractError>) {
     let env = Env::default();
     env.mock_all_auths();
-    let client = TrustBridgeContractClient::new(&env, &env.register(TrustBridgeContract, ()));
+    let contract_id = env.register(TrustBridgeContract, ());
+    let client = TrustBridgeContractClient::new(&env, &contract_id);
     client.initialize(&Address::generate(&env));
     let owner = Address::from_str(&env, OWNER);
     let name = String::from_str(&env, "octocat");
@@ -34,13 +38,16 @@ fn check_boundary(now: u64, signed_expiry: u64, paused: bool, expected: Result<(
     let mut allowlist = Vec::new(&env);
     allowlist.push_back(key.clone());
     client.set_oracle_allowlist(&allowlist);
+    let message = env.as_contract(&contract_id, || {
+        ownership_message(&env, &name, &owner, signed_expiry)
+    });
+    let seed = Sha256::digest(b"trustbridge-oracle-test-key-v1");
+    let signing_key = SigningKey::from_bytes(&seed.into());
+    let signature = signing_key.sign(&message.to_array());
     let proof = OracleProof {
         oracle_pubkey: key,
-        message: Bytes::from_slice(
-            &env,
-            b"octocat:GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI:1700000000",
-        ),
-        signature: BytesN::from_array(&env, &SIG),
+        message,
+        signature: BytesN::from_array(&env, &signature.to_bytes()),
         expires_at: signed_expiry,
     };
 

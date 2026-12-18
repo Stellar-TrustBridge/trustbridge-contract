@@ -18,7 +18,7 @@ if [[ -z "$abi_diff" ]]; then
   exit 0
 fi
 
-signature_diff=$(printf '%s\n' "$abi_diff" | grep -E '^[+-][^+-].*###[[:space:]]+`[^`]+`[^`]*->[[:space:]]*' || true)
+signature_diff=$(printf '%s\n' "$abi_diff" | grep -E '^[+-].*###[[:space:]]+`[^`]*->' || true)
 if [[ -z "$signature_diff" ]]; then
   echo "OK: ABI.md changes contain no public function signature changes."
   exit 0

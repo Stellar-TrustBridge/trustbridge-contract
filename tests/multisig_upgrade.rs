@@ -281,6 +281,60 @@ fn test_approve_upgrade_with_no_or_wrong_proposal_id_fails() {
     });
 }
 
+#[test]
+fn test_duplicate_non_proposer_signer_is_rejected() {
+    let (env, admin, upgrader, _random, contract_id) = setup();
+    env.ledger().set_timestamp(1_000);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::propose_multisig_upgrade(
+            env.clone(),
+            admin.clone(),
+            hash(&env, 0x01),
+            0,
+        )
+        .unwrap();
+        TrustBridgeContract::approve_upgrade(env.clone(), upgrader.clone(), 0).unwrap();
+        assert_eq!(
+            TrustBridgeContract::approve_upgrade(env.clone(), upgrader.clone(), 0),
+            Err(ContractError::UpgradeProposalAlreadyApproved)
+        );
+        let proposal = TrustBridgeContract::get_upgrade_proposal(env.clone()).unwrap();
+        assert_eq!(proposal.approvers.len(), 2);
+    });
+}
+
+#[test]
+fn test_has_enough_approvals_boundary_is_exactly_threshold() {
+    let (env, admin, upgrader, random, contract_id) = setup();
+    env.ledger().set_timestamp(1_000);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_upgrade_threshold(env.clone(), admin.clone(), 2).unwrap();
+        TrustBridgeContract::propose_multisig_upgrade(
+            env.clone(),
+            admin.clone(),
+            hash(&env, 0x01),
+            0,
+        )
+        .unwrap();
+
+        assert_eq!(
+            TrustBridgeContract::execute_upgrade(env.clone(), admin.clone(), 0),
+            Err(ContractError::UpgradeProposalInsufficientApprovals)
+        );
+
+        TrustBridgeContract::approve_upgrade(env.clone(), upgrader.clone(), 0).unwrap();
+        assert_eq!(
+            TrustBridgeContract::execute_upgrade(env.clone(), random.clone(), 0),
+            Err(ContractError::NotAuthorized)
+        );
+        TrustBridgeContract::execute_upgrade(env.clone(), admin.clone(), 0).unwrap();
+    });
+}
+
 // ── Executability: delay and threshold ────────────────────────────────────────
 
 #[test]

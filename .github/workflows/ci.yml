@@ -52,6 +52,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # Same scripts as `make error-codes` / `make event-topics`.
       - name: Check version parity
@@ -65,6 +67,12 @@ jobs:
 
       - name: Check subgraph event parity
         run: make subgraph-parity
+
+      - name: Check changelog for public ABI signature changes
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch origin "${{ github.base_ref }}:${{ github.base_ref }}"
+          bash scripts/check_changelog_abi.sh "${{ github.base_ref }}"
 
       # Issue #750: estimator golden output + stable invalid-input errors.
       - name: Check storage rent estimator golden

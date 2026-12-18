@@ -137,12 +137,14 @@ pub fn verify_with_proof(env: &Env, proof: &OracleProof) -> Result<(), ContractE
 /// `verify_with_oracle_proof`:
 ///
 /// ```text
-/// <github_username>:<stellar_address strkey>:<expires_at as decimal>
+/// trustbridge-ownership-v1:<contract_id>:<network_id hex>:<github_username>:<stellar_address strkey>:<expires_at as decimal>
 /// ```
 ///
-/// e.g. `octocat:GAAA…WHF:1700000000`. Binding all three fields means a proof
+/// e.g. `trustbridge-ownership-v1:C…:<64-char-network-id>:octocat:G…:1700000000`.
+/// Binding the contract, network, username, address, and expiry means a proof
 /// issued for one username/address pair cannot be replayed against another,
-/// and its expiry cannot be altered without invalidating the signature.
+/// network, or contract deployment, and its expiry cannot be altered without
+/// invalidating the signature.
 #[must_use]
 pub fn ownership_message(
     env: &Env,
@@ -150,7 +152,12 @@ pub fn ownership_message(
     stellar_address: &Address,
     expires_at: u64,
 ) -> Bytes {
-    let mut msg = github_username.to_bytes();
+    let mut msg = Bytes::from_slice(env, b"trustbridge-ownership-v1:");
+    msg.append(&env.current_contract_address().to_string().to_bytes());
+    msg.push_back(b':');
+    append_network_id(env, &mut msg);
+    msg.push_back(b':');
+    msg.append(&github_username.to_bytes());
     msg.push_back(b':');
     msg.append(&stellar_address.to_string().to_bytes());
     msg.push_back(b':');
@@ -169,6 +176,18 @@ pub fn ownership_message(
     }
     msg.append(&Bytes::from_slice(env, &digits[i..]));
     msg
+}
+
+fn append_network_id(env: &Env, msg: &mut Bytes) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let network_id = env.ledger().network_id();
+    let bytes = network_id.to_array();
+    let mut i = 0;
+    while i < bytes.len() {
+        msg.push_back(HEX[(bytes[i] >> 4) as usize]);
+        msg.push_back(HEX[(bytes[i] & 0x0f) as usize]);
+        i += 1;
+    }
 }
 
 /// Checks that `proof` vouches for `stellar_address` owning `github_username`:
@@ -261,6 +280,42 @@ pub fn verify_with_oracle_proof(
 mod tests {
     use super::*;
     use soroban_sdk::testutils::{Address as _, Ledger as _};
+
+    fn bytes_contains(haystack: &Bytes, needle: &[u8]) -> bool {
+        if needle.is_empty() || needle.len() > haystack.len() as usize {
+            return needle.is_empty();
+        }
+        let mut start = 0u32;
+        while start + needle.len() as u32 <= haystack.len() {
+            let mut matches = true;
+            let mut i = 0;
+            while i < needle.len() {
+                if haystack.get(start + i as u32) != Some(needle[i]) {
+                    matches = false;
+                    break;
+                }
+                i += 1;
+            }
+            if matches {
+                return true;
+            }
+            start += 1;
+        }
+        false
+    }
+
+    fn network_id_hex(env: &Env) -> [u8; 64] {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = [0u8; 64];
+        let bytes = env.ledger().network_id().to_array();
+        let mut i = 0;
+        while i < bytes.len() {
+            out[i * 2] = HEX[(bytes[i] >> 4) as usize];
+            out[i * 2 + 1] = HEX[(bytes[i] & 0x0f) as usize];
+            i += 1;
+        }
+        out
+    }
 
     // Fixed Ed25519 test vectors (seed = sha256("trustbridge-oracle-test-key-v1")),
     // generated offline so this test has no crypto dependency of its own.
@@ -493,6 +548,40 @@ mod tests {
             verify_ownership_proof(&env, &name, &alice, &proof),
             Err(ContractError::AddressMismatch)
         );
+    }
+
+    #[test]
+    fn ownership_message_is_bound_to_network_id() {
+        let env = Env::default();
+        let alice = Address::generate(&env);
+        let name = String::from_str(&env, "octocat");
+        let contract_id = env.register(crate::TrustBridgeContract, ());
+
+        let message = env.as_contract(&contract_id, || {
+            ownership_message(&env, &name, &alice, 1700000000)
+        });
+        let network_hex = network_id_hex(&env);
+        assert!(bytes_contains(&message, &network_hex));
+        assert!(bytes_contains(&message, b"trustbridge-ownership-v1:"));
+    }
+
+    #[test]
+    fn ownership_message_is_bound_to_contract_id() {
+        let env_a = Env::default();
+        let alice = Address::generate(&env_a);
+        let name = String::from_str(&env_a, "octocat");
+        let contract_a = env_a.register(crate::TrustBridgeContract, ());
+        let contract_b = env_a.register(crate::TrustBridgeContract, ());
+
+        let message_a = env_a.as_contract(&contract_a, || {
+            ownership_message(&env_a, &name, &alice, 1700000000)
+        });
+        let message_b = env_a.as_contract(&contract_b, || {
+            ownership_message(&env_a, &name, &alice, 1700000000)
+        });
+        assert_ne!(message_a, message_b);
+        let contract_bytes = contract_a.to_string().to_bytes();
+        assert!(bytes_contains(&message_a, &contract_bytes.to_array()));
     }
 
     #[test]
