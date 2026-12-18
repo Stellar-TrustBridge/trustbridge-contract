@@ -9,6 +9,7 @@ const SUBGRAPH: &str = include_str!("../docs/subgraph/README.md");
 const INDEXING: &str = include_str!("../docs/EVENT_INDEXING.md");
 const CONTRIBUTING: &str = include_str!("../docs/CONTRIBUTING.md");
 const EVENTS_SRC: &str = include_str!("../src/events.rs");
+const DOMAIN_SRC: &str = include_str!("../src/domain.rs");
 
 const STEPS: [&str; 5] = [
     "**Add the event**",
@@ -46,6 +47,22 @@ fn check_checklist(
     }
     if !events.contains("operator checklist") || !events.contains("docs/subgraph/README.md") {
         return Err("missing checklist cross-link in src/events.rs");
+    }
+    if !DOMAIN_SRC.contains("EVENT_DOMAIN_VERSION")
+        || !DOMAIN_SRC.contains("EMERGENCY_DOMAIN_TOPIC")
+    {
+        return Err("missing event-domain constants in src/domain.rs");
+    }
+    if !INDEXING.contains("EVENT_DOMAIN_VERSION")
+        || !INDEXING.contains("EMERGENCY_DOMAIN_TOPIC")
+    {
+        return Err("missing event-domain constants in docs/EVENT_INDEXING.md");
+    }
+    if !EVENTS_SRC.contains("EmergencyPausedEvent")
+        || !EVENTS_SRC.contains("EmergencyClearedEvent")
+        || !EVENTS_SRC.contains("pub domain: EventDomain")
+    {
+        return Err("missing emergency event domain fixture in src/events.rs");
     }
     Ok(())
 }

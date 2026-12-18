@@ -20,7 +20,9 @@ mod version;
 
 pub use audit::{AuditConfig, AuditEventType, AuditLogEntry, AuditStats};
 pub use batch::{BatchConfig, BatchOperationResult, BatchSummary, MAX_WRITE_BATCH};
-pub use domain::{EventDomain, EVENT_DOMAIN_VERSION};
+pub use domain::{
+    EventDomain, EMERGENCY_DOMAIN_TOPIC, EVENT_DOMAIN_VERSION,
+};
 pub use error::{ContractError, ErrorCategory};
 pub use events::{
     AttestationClearedEvent,
@@ -64,7 +66,8 @@ pub use events::{
 };
 pub use multisig_upgrade::{UpgradeProposal, MAX_UPGRADE_SIGNERS};
 pub use oracle_proof::{
-    get_oracle_allowlist, set_oracle_allowlist, verify_with_proof, OracleProof,
+    get_oracle_allowlist, ownership_message, set_oracle_allowlist, verify_ownership_proof,
+    verify_with_proof, OracleProof,
 };
 pub use staged_wasm::StagedWasm;
 pub use storage::{

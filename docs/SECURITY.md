@@ -1278,7 +1278,7 @@ attach to a successful verify:
 | Path | Bound identity | Mismatch behaviour |
 |------|----------------|--------------------|
 | `verify` / `batch_verify` | Record's current `stellar_address` | Caller must be admin or an active Verifier (`NotAuthorized` otherwise). A record bound to the zero/burn address is rejected (`ZeroAddress`) / counted as a **failed** batch item and never increments success counters or emits `VerifiedEvent`. Events and audit rows always copy the stored address. |
-| `verify_with_oracle_proof` | Record's current `stellar_address` **and** the oracle proof's canonical message `<github_username>:<stellar_address>:<expires_at>` | The record owner must `require_auth`. A proof for a different address returns `AddressMismatch` (code 62) **before** verification state, counters, or success events are written. A valid signature cannot skip this comparison. |
+| `verify_with_oracle_proof` | Record's current `stellar_address` **and** the oracle proof's canonical message `trustbridge-ownership-v1:<contract_id>:<network_id_hex>:<github_username>:<stellar_address>:<expires_at>` | The record owner must `require_auth`. A proof for a different address, network, or contract deployment returns `AddressMismatch` (code 62) **before** verification state, counters, or success events are written. A valid signature cannot skip this comparison. |
 
 **Pending address rotation.** Until `execute_address_rotation` runs, the bound
 address remains the current `stellar_address`. The pending `new_address` is not
@@ -1415,9 +1415,13 @@ hash for upgrades, not an identity claim.)
   `oracle_pubkey`.
 
 `verify_with_oracle_proof` additionally requires `proof.message` to be the
-canonical ownership message for the **record's** `stellar_address`. A proof
-issued for a different address returns `AddressMismatch` (62) and does not
-update verification state.
+canonical ownership message for the **record's** `stellar_address` and the
+executing deployment:
+`trustbridge-ownership-v1:<contract_id>:<network_id_hex>:<github_username>:<stellar_address>:<expires_at>`.
+The contract address, Stellar address, and network id are bound as text, and the network id
+is the 64-character lowercase SHA-256 hex of the ledger network passphrase.
+Changing the network or contract deployment invalidates the proof and returns
+`AddressMismatch` (62) before verification state is updated.
 
 **Clock skew (Issue #854).** Ledger time is authoritative. A non-zero signed
 expiry allows a fixed 30-second post-expiry grace, inclusive; 31 seconds
