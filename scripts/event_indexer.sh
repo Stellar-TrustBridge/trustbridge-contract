@@ -301,6 +301,26 @@ classify_topic() {
 # echoes "<next_cursor>\t<max_ledger>\t<appended_count>\t<last_id>" on stdout.
 process_response() {
   local resp="$1" err
+  if ! jq -e '
+    def nonempty_string: type == "string" and length > 0;
+    type == "object"
+    and .jsonrpc == "2.0"
+    and (
+      if .error != null then
+        (.error | type == "object")
+        and (.error.message | nonempty_string)
+      else
+        (.result | type == "object")
+        and (.result.events | type == "array")
+        and all(.result.events[]; type == "object" and (.id | nonempty_string))
+        and ((.result.cursor == null) or (.result.cursor | type == "string"))
+      end
+    )
+  ' <<<"$resp" >/dev/null 2>&1; then
+    log "invalid getEvents response: expected JSON-RPC 2.0 with result.events array and non-empty event ids"
+    return 1
+  fi
+
   err="$(jq -r '.error.message // empty' <<<"$resp")"
   if [[ -n "$err" ]]; then
     log "RPC error: $err"
@@ -420,6 +440,11 @@ main() {
 
     local line next_cursor max_ledger appended last_id
     if ! line="$(process_response "$resp")"; then
+      if [[ -n "$MOCK_RESPONSE" ]]; then
+        log "mock response processing failed — exiting"
+        exit 1
+      fi
+
       # RPC returned a JSON-RPC error object (e.g. cursor too old / pruned).
       # On a pruned cursor, fall back to a cold start rather than spin.
       if jq -e '.error.message | test("cursor"; "i") // false' <<<"$resp" >/dev/null 2>&1; then

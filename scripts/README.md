@@ -10,10 +10,13 @@ out of the repo, and default to **testnet** (never mainnet).
 | `demo_e2e.sh` | One-shot happy path: register → verify → lookup → export. |
 | `event_indexer.sh` | **Reference event indexer** — tails contract events into local JSONL with an on-disk resume cursor (Issue #288) and classifies topic symbols (Issue #399). See below. |
 | `check_event_topics.sh` | Fails if the indexer's topic table drifts from `src/events.rs`, and asserts replay idempotency (Issue #399). |
+| `test_event_indexer.sh` | Golden-tests the mock `getEvents` output and malformed/RPC failure handling. Run with `make test-event-indexer`. |
 | `check_error_codes.sh` | Fails if `ContractError` discriminants disagree across the enum, `from_code`, the golden file, and `docs/ABI.md` (Issue #402). |
 | `check_fixture_pairing.sh` | Fails if Rust differential fixtures change without a `ts-differential-tests/` update, or the reverse (Issue #577). |
 | `export_registry.sh` | Page the admin export into a single registry JSON snapshot. |
 | `export_registry.py --dry-run` | Validate export attestation without writing: paginates, verifies identity fields, prints count + merkle root (Issue #637). |
+| `trustbridge_client.py` | Shared typed Python client for the export and payout scripts; enforces a subprocess timeout and raises structured `StellarCLIError` failures. |
+| `test_trustbridge_client.py` | Offline tests for client success, CLI exit, invalid JSON, timeout, and argument redaction. |
 | `verify_merkle_export.py` | Recompute and verify each page's Merkle root from a captured registry export (Issue #718). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
 | Dry-run export validation | `CONTRACT_ID=C... SOURCE=admin python3 scripts/export_registry.py --dry-run` — exits 0 on valid attestation, writes nothing, prints count + merkle root. |
@@ -170,3 +173,26 @@ compares `chunk_size` in the inputs JSON against `CHUNK_SIZE` in
 Golden-output test: `make storage-rent-estimator` (runs in CI). Refresh after an intentional change with
 `make storage-rent-estimator-golden`; see `docs/CONTRIBUTING.md` → *Storage rent estimator golden refresh*.
 Invalid inputs exit 2 with the stable messages listed in `docs/STORAGE_RENT_ESTIMATOR.md`.
+
+### TrustBridge Python client CLI failures
+
+`TrustBridgeClient` waits up to 30 seconds for each Stellar CLI call by
+default. Library callers can override this with the positive
+`timeout_seconds` constructor argument. `StellarCLIError.reason_code` is one
+of `cli_exit`, `invalid_json`, `timeout`, or `cli_unavailable`; the associated
+`returncode` is the CLI exit status, `0` for invalid JSON, `124` for timeout,
+or `127` when the CLI cannot be executed. Timeout errors also include the
+`timeout_seconds` value. The export and payout scripts continue to print
+`ERROR:` and exit non-zero on these failures.
+
+CLI argument values and method arguments are redacted from exception text,
+stderr details, and the stored diagnostic command. Actionable hints are
+selected from the original CLI error text before redaction. These tests use a
+temporary fake `stellar` executable on `PATH`; they make no network calls:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_trustbridge_client.py
+# Ran 4 tests ... OK
+
+make test-trustbridge-client
+```

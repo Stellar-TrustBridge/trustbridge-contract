@@ -363,6 +363,32 @@ The sample fixture in `scripts/testdata/getEvents.sample.json` contains a small 
 of representative events for local smoke-testing. It is the same fixture referenced
 by the offline example in `docs/DASHBOARD_SYNC.md`.
 
+The indexer validates that mock and RPC responses are JSON-RPC 2.0 responses with
+a result event array and non-empty event IDs before it writes event records. Invalid
+responses fail with `invalid getEvents response: expected JSON-RPC 2.0 with
+result.events array and non-empty event ids`; a JSON-RPC error is logged and
+eventually exits non-zero after `MAX_RETRIES` on live RPC runs. Invalid or
+error mock responses exit immediately because replaying the same fixture cannot
+recover.
+
+The golden regression test runs the sample once in an isolated `DATA_DIR`,
+normalizes the generated `indexed_at` timestamp, and diffs the JSONL records
+against `scripts/testdata/event_indexer.golden.jsonl`. It also checks missing
+configuration, malformed JSON (with no partial event/cursor output), and a
+JSON-RPC error response:
+
+```bash
+make test-event-indexer
+# PASS: event_indexer.sh golden output and 3 failure paths
+```
+
+For an intentional output change, regenerate and review the golden diff:
+
+```bash
+UPDATE_GOLDEN=1 make test-event-indexer
+git diff -- scripts/testdata/event_indexer.golden.jsonl
+```
+
 ---
 
 ## Retry and Backoff
