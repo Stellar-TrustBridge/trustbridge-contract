@@ -279,7 +279,7 @@
     {
       "code": 23,
       "name": "NotReserved",
-      "description": "`remove_reserved` for a username not on the reserved list"
+      "description": "Legacy reserved-name error code; `remove_reserved` is now idempotent and returns `Ok`"
     },
     {
       "code": 24,

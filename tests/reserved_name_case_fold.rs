@@ -14,7 +14,7 @@
 
 use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
 
-use trustbridge_contract::{ContractError, TrustBridgeContract};
+use trustbridge_contract::{ContractError, TrustBridgeContract, MAX_RESERVED};
 
 fn setup() -> (Env, Address) {
     let env = Env::default();
@@ -170,5 +170,46 @@ fn test_remove_reserved_by_case_variant_then_register_succeeds() {
 
         TrustBridgeContract::register(env.clone(), s(&env, "Team"), bob.clone(), Vec::new(&env))
             .unwrap();
+    });
+}
+
+/// The reserved list accepts exactly MAX_RESERVED entries and rejects the next.
+#[test]
+fn test_reserved_capacity_at_max_and_overflow() {
+    let (env, contract_id) = setup();
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        for i in 0..MAX_RESERVED {
+            let name = String::from_str(&env, &format!("reserved{i}"));
+            TrustBridgeContract::add_reserved(env.clone(), name).unwrap();
+        }
+        assert_eq!(
+            TrustBridgeContract::get_reserved_list(env.clone())
+                .unwrap()
+                .len(),
+            MAX_RESERVED
+        );
+        assert_eq!(
+            TrustBridgeContract::add_reserved(env.clone(), s(&env, "one-too-many")),
+            Err(ContractError::ReservedListFull)
+        );
+    });
+}
+
+/// Removing an absent reserved name is idempotent and does not change the list.
+#[test]
+fn test_remove_reserved_is_idempotent() {
+    let (env, contract_id) = setup();
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::add_reserved(env.clone(), s(&env, "held")).unwrap();
+        TrustBridgeContract::remove_reserved(env.clone(), s(&env, "held")).unwrap();
+        assert_eq!(
+            TrustBridgeContract::remove_reserved(env.clone(), s(&env, "held")),
+            Ok(())
+        );
+        assert_eq!(TrustBridgeContract::get_reserved_list(env.clone()).unwrap().len(), 0);
     });
 }

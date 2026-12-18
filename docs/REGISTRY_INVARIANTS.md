@@ -15,6 +15,15 @@ Related docs: [ABI](ABI.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SEC
 - Registration changes should keep the total count in sync with stored records.
 - Removal should clear lookup state and update export indexes consistently.
 
+## Reserved names and action cooldown
+
+- The reserved-name list is case-insensitive and is capped at `MAX_RESERVED`
+  (200) entries. Adding at the cap returns `ReservedListFull`; removing a name
+  not present is idempotent and succeeds.
+- `is_in_cooldown` / `is_registration_in_cooldown` use `now < last_action +
+  cooldown`. At the exact expiry timestamp (`now == last_action + cooldown`)
+  the cooldown is expired and the mutation is permitted.
+
 ## Verification
 
 - Only the configured admin can mark a contributor as verified.

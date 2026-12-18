@@ -2453,7 +2453,9 @@ pub fn remove_from_reserved(env: &Env, username: &String) -> Result<(), Contract
         }
     }
     if !found {
-        return Err(ContractError::NotReserved);
+        // Removal is deliberately idempotent: an already-absent name is not
+        // a state-changing operation and needs no caller-visible retry error.
+        return Ok(());
     }
     env.storage().instance().set(&RESERVED_KEY, &remaining);
     Ok(())

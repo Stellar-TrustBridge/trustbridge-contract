@@ -263,6 +263,30 @@ make futurenet-smoke ADMIN=$ADMIN SOURCE=contributor IDENTITY=contributor
 make test-futurenet-smoke
 ```
 
+### Register/verify/export demo
+
+After deployment, run the complete live happy path against a non-mainnet
+network:
+
+```bash
+export CONTRACT_ID=$(cat deployments/futurenet.json | python3 -c "import sys,json; print(json.load(sys.stdin)['contract_id'])")
+export ADMIN=$(stellar keys address contributor)
+export GITHUB_USER=demo-contributor
+export STELLAR_ADDR=$(stellar keys address contributor)
+
+make demo-e2e \
+  CONTRACT_ID=$CONTRACT_ID SOURCE=contributor ADMIN=$ADMIN \
+  GITHUB_USER=$GITHUB_USER STELLAR_ADDR=$STELLAR_ADDR NETWORK=futurenet
+```
+
+The target forwards `CONTRACT_ID`, `SOURCE`, `ADMIN`, `NETWORK`,
+`GITHUB_USER`, `STELLAR_ADDR`, and `STELLAR` to `scripts/demo_e2e.sh`.
+It refuses `NETWORK=mainnet`. Verify the offline script coverage with:
+
+```bash
+make test-demo-e2e
+```
+
 ### Direct health probes smoke against an already-initialized contract
 
 ```bash

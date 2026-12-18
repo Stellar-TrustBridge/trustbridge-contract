@@ -84,6 +84,13 @@ complete_challenge,admin,
 complete_challenge,random,NotAuthorized
 add_reserved,admin,
 remove_reserved,admin,
+propose_admin_transfer,admin,
+propose_admin_transfer,random,NotAuthorized
+cancel_admin_transfer,admin,
+cancel_admin_transfer,random,NotAuthorized
+execute_admin_transfer,second_admin,NoPendingAdminTransfer
+execute_admin_transfer,random,NotAuthorized
+get_admin_transfer,random,
 compact_index,admin,
 propose_batch_remove,admin,
 propose_batch_remove,random,NotAuthorized
