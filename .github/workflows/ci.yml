@@ -82,6 +82,9 @@ jobs:
       - name: Check event topics
         run: ./scripts/check_event_topics.sh
 
+      - name: Test event indexer golden output
+        run: make test-event-indexer
+
       - name: Check subgraph event parity
         run: make subgraph-parity
 
