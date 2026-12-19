@@ -526,6 +526,13 @@ fn test_successful_execute_after_threshold_and_delay() {
     );
     let new_wasm_hash = env.deployer().upload_contract_wasm(wasm_bytes);
 
+    env.as_contract(&contract_id, || {
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "a fresh instance has no provenance before staging an upgrade"
+        );
+    });
+
     // 2-of-2: admin proposes, upgrader approves, then any admin/Upgrader may
     // execute once the 3_600s delay has elapsed.
     env.mock_all_auths();
@@ -543,6 +550,17 @@ fn test_successful_execute_after_threshold_and_delay() {
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::approve_upgrade(env.clone(), upgrader.clone(), 0).unwrap();
+    });
+
+    // Staging declares intent but must not create an applied-upgrade record.
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::stage_wasm(env.clone(), admin.clone(), new_wasm_hash.clone())
+            .unwrap();
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "staging a WASM hash must not write provenance"
+        );
     });
 
     // Still inside the delay window after the second approval.
