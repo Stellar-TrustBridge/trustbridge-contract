@@ -52,6 +52,12 @@ build / wasm-size). Every pull request and push to `main` runs these jobs from
 | `cargo-deny` | `cargo deny --config deny.toml check` (see [Supply-chain checks](#supply-chain-checks)) |
 | `mutants` | `cargo mutants --config mutants.toml --file src/utils.rs` — nightly and `workflow_dispatch` only (see [Mutation Testing](#mutation-testing--utilsrs-issue-243)) |
 
+The `abi-consistency` pull-request job also runs
+`scripts/check_changelog_abi.sh` against the PR base branch. It accepts
+no ABI changes, ABI prose-only changes, and ABI signature changes with a new
+versioned `CHANGELOG.md` heading or an explicit changelog-check skip. Run
+`make changelog-abi-check BASE_REVISION=main` locally to reproduce the gate.
+
 `make ci` runs the same set with the strict hash gate enabled, so it fails while
 `wasm-hash.pin` still contains `PLACEHOLDER` or does not match the built WASM.
 See [DEPLOYMENT.md § Strict mode checklist (`WASM_HASH_STRICT=1`)](DEPLOYMENT.md#strict-mode-checklist-wasm_hash_strict1)

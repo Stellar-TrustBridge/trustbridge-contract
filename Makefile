@@ -264,6 +264,9 @@ abi-check: ## Fail if docs/abi.json or the public-entrypoint golden is stale (no
 	python3 scripts/generate_abi_json.py --check
 	cargo test --test abi_entrypoints_golden -- --nocapture
 
+changelog-abi-check: ## Fail if public ABI signature changes lack a changelog entry
+	bash scripts/check_changelog_abi.sh $(BASE_REVISION)
+
 wasm-size: build ## Report release WASM size and check against budget (WASM_SIZE_LIMIT)
 	@if [ -f $(WASM_V1) ]; then \
 		WASM=$(WASM_V1); \
@@ -313,7 +316,7 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh

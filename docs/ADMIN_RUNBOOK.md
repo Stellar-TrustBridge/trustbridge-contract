@@ -768,6 +768,14 @@ Gotchas:
   The only hard ceiling is `MAX_UPGRADE_SIGNERS` itself, so recovery is always
   "lower the threshold to something `<= MAX_UPGRADE_SIGNERS`".
 
+- **Duplicate signer:** `approve_upgrade` rejects the proposer or any signer
+  already in the live proposal with `UpgradeProposalAlreadyApproved`; the same
+  signer is never counted twice.
+- **Threshold boundary:** execution succeeds exactly when the count reaches
+  the configured threshold (`>=`, not `>`). A proposal at `N - 1` approvals
+  remains blocked by `UpgradeProposalInsufficientApprovals`; at `N` approvals
+  it is eligible once the delay also elapses.
+
 ---
 
 ### Admin transfer recipes
