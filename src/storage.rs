@@ -3735,3 +3735,43 @@ mod storage_rent_playbook_tests {
         );
     }
 }
+
+
+// ── WASM provenance storage accessors (Issue #1000) ──────────────────────────
+
+#[cfg(test)]
+mod wasm_provenance_storage_tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    #[test]
+    fn provenance_is_absent_until_first_upgrade_and_round_trips_under_prov_key() {
+        let env = Env::default();
+        let contract_id = env.register(crate::TrustBridgeContract, ());
+        let actor = Address::generate(&env);
+        let wasm_hash = BytesN::from_array(&env, &[0xA5; 32]);
+
+        env.as_contract(&contract_id, || {
+            assert_eq!(get_wasm_provenance(&env), None);
+            assert!(
+                !env.storage().instance().has(&PROV_KEY),
+                "PROV_KEY must remain absent before an upgrade"
+            );
+
+            let provenance = WasmProvenance {
+                wasm_hash: wasm_hash.clone(),
+                previous_wasm_hash: None,
+                upgraded_by: actor.clone(),
+                upgraded_at: 42_000,
+                version: Vec::new(&env),
+                attested: false,
+                sbom_hash: None,
+                source_hash: None,
+            };
+            set_wasm_provenance(&env, &provenance);
+
+            assert!(env.storage().instance().has(&PROV_KEY));
+            assert_eq!(get_wasm_provenance(&env), Some(provenance));
+        });
+    }
+}
