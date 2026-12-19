@@ -331,6 +331,14 @@ fn test_execute_fails_with_insufficient_approvals() {
             TrustBridgeContract::execute_upgrade(env.clone(), admin.clone(), 0),
             Err(ContractError::UpgradeProposalInsufficientApprovals)
         );
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "an execution rejected for insufficient approvals must not write provenance"
+        );
+        assert!(
+            !env.storage().instance().has(&LAST_UPG_KEY),
+            "a rejected execution must not write the last-upgrade timestamp"
+        );
     });
 }
 
@@ -596,6 +604,14 @@ fn test_cancel_removes_proposal_and_allows_a_new_one() {
         assert!(
             TrustBridgeContract::get_upgrade_proposal(env.clone()).is_none(),
             "cancelled proposal must be cleared"
+        );
+        assert!(
+            TrustBridgeContract::get_provenance(env.clone()).is_none(),
+            "cancelling a staged upgrade proposal must leave provenance absent"
+        );
+        assert!(
+            !env.storage().instance().has(&LAST_UPG_KEY),
+            "cancellation must not record an applied upgrade"
         );
     });
 
