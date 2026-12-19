@@ -64,6 +64,15 @@ messages below and must not be silently treated as success. The test wrapper
 uses `UPDATE_GOLDEN=1` only for the opt-in refresh target; it does not leak
 secret values or sensitive addresses.
 
+The v1 input validator is standard-library-only. It requires an integer
+`estimator_inputs_version` equal to `1`, object-valued `on_chain` and `layout`
+parents, and the fields used for estimation. `chunk_size` must be an integer in
+`1..=4294967295` (the on-chain `u32` range). `instance_keys` must be an array
+whose entries have a non-empty `symbol` string and a boolean `scales_with_n`;
+`note`, when present, must be a string. CLI counts are also bounded: users are
+`0..=4294967295`, roles are non-negative, and `lastact` must be between zero and
+the user count. Invalid values are rejected rather than coerced or clamped.
+
 ### Estimator errors (stable)
 
 Invalid inputs exit with status **2** and one of these messages on stderr. Scripts
@@ -72,10 +81,18 @@ and dashboards may match on the prefix.
 | Condition | Message |
 |---|---|
 | `--inputs` path does not exist | `inputs file not found: <path>` |
+| `--inputs` cannot be read | `could not read inputs file: <path>: <reason>` |
 | File is not JSON, or the top level is not an object | `inputs file is not valid JSON: <detail>` |
 | `estimator_inputs_version` is not `1` | `unsupported estimator_inputs_version <v>; expected 1` |
 | `on_chain.layout.chunk_size` or `on_chain.layout.instance_keys` missing | `inputs JSON is missing required field: <dotted.path>` |
+| A parent field is not an object | `inputs JSON field must be an object: <dotted.path>` |
+| `chunk_size` is not an integer in `1..=u32::MAX` | `inputs JSON field must be an integer in range 1..4294967295: on_chain.layout.chunk_size` |
+| `instance_keys` is not an array | `inputs JSON field must be an array: on_chain.layout.instance_keys` |
+| An instance-key entry or field has the wrong type or is missing | `inputs JSON field must be ...` / `inputs JSON is missing required field: ...` |
 | Negative contributor count | `--users must be >= 0` |
+| Contributor count exceeds the on-chain `u32` | `--users must be <= 4294967295` |
+| Negative role-holder count | `--roles must be >= 0` |
+| `lastact` is outside `0..=users` | `--lastact must be between 0 and --users` |
 
 A `CHUNK_SIZE` mismatch is a **warning** (exit 0) printed to stderr, not an error.
 

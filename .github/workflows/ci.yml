@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -27,6 +29,23 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt -- --check
+
+      # Issue #988: prove the gate rejects an unpaired Rust fixture update,
+      # then compare the PR against its actual base branch (not always main).
+      - name: Fixture pairing gate self-test
+        run: make fixture-pairing-self-test
+
+      - name: Check Rust/TypeScript fixture pairing
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+        run: make fixture-pairing BASE_REF="$BASE_REF"
+
+      # Issues #989 and #990: stdlib-only offline operator-script regressions.
+      - name: Offline payout allowlist tests
+        run: make test-payout-allowlist
+
+      - name: Offline Merkle export verifier tests
+        run: make test-verify-merkle-export
 
   clippy:
     name: Clippy deny warnings
@@ -62,6 +81,9 @@ jobs:
 
       - name: Check event topics
         run: ./scripts/check_event_topics.sh
+
+      - name: Test event indexer golden output
+        run: make test-event-indexer
 
       - name: Check subgraph event parity
         run: make subgraph-parity

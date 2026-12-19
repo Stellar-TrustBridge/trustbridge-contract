@@ -13,10 +13,17 @@ Invalid inputs exit with status 2 and one of these stable stderr messages
 (documented in docs/STORAGE_RENT_ESTIMATOR.md):
 
     inputs file not found: <path>
+    could not read inputs file: <path>: <reason>
+    inputs file is not valid JSON: invalid UTF-8 encoding
     inputs file is not valid JSON: <detail>
     inputs JSON is missing required field: <dotted.path>
     unsupported estimator_inputs_version <v>; expected 1
+    inputs JSON field must be an integer in range 1..4294967295: on_chain.layout.chunk_size
+    inputs JSON field must be an array: on_chain.layout.instance_keys
     --users must be >= 0
+    --users must be <= 4294967295
+    --roles must be >= 0
+    --lastact must be between 0 and --users
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUTS = REPO_ROOT / "docs" / "storage-rent-estimator.inputs.v1.json"
 DEFAULT_STORAGE_RS = REPO_ROOT / "src" / "storage.rs"
 SUPPORTED_INPUTS_VERSION = 1
+MAX_U32 = (1 << 32) - 1
 
 _CHUNK_SIZE_RE = re.compile(r"pub\s+const\s+CHUNK_SIZE\s*:\s*u32\s*=\s*(\d+)")
 
@@ -48,12 +56,30 @@ REQUIRED_FIELDS = (
 )
 
 
+def _required_value(inputs: dict, path: tuple[str, ...]):
+    node = inputs
+    traversed: list[str] = []
+    for part in path:
+        if not isinstance(node, dict):
+            raise ValueError(f"inputs JSON field must be an object: {'.'.join(traversed)}")
+        if part not in node:
+            raise ValueError(f"inputs JSON is missing required field: {'.'.join(path)}")
+        node = node[part]
+        traversed.append(part)
+    return node
+
+
 def load_inputs(path: Path) -> dict:
     """Load and validate the inputs JSON; raise ``ValueError`` with a stable message."""
     try:
         text = path.read_text()
     except FileNotFoundError:
         raise ValueError(f"inputs file not found: {path}") from None
+    except UnicodeDecodeError:
+        raise ValueError("inputs file is not valid JSON: invalid UTF-8 encoding") from None
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        raise ValueError(f"could not read inputs file: {path}: {detail}") from None
     try:
         inputs = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -61,16 +87,43 @@ def load_inputs(path: Path) -> dict:
     if not isinstance(inputs, dict):
         raise ValueError("inputs file is not valid JSON: top level must be an object")
     version = inputs.get("estimator_inputs_version")
-    if version != SUPPORTED_INPUTS_VERSION:
+    if type(version) is not int or version != SUPPORTED_INPUTS_VERSION:
         raise ValueError(
             f"unsupported estimator_inputs_version {version!r}; expected {SUPPORTED_INPUTS_VERSION}"
         )
-    for path_parts in REQUIRED_FIELDS:
-        node = inputs
-        for part in path_parts:
-            if not isinstance(node, dict) or part not in node:
-                raise ValueError(f"inputs JSON is missing required field: {'.'.join(path_parts)}")
-            node = node[part]
+
+    required_values = {
+        path: _required_value(inputs, path)
+        for path in REQUIRED_FIELDS
+    }
+    chunk_size = required_values[("on_chain", "layout", "chunk_size")]
+    if type(chunk_size) is not int or not 1 <= chunk_size <= MAX_U32:
+        raise ValueError(
+            "inputs JSON field must be an integer in range 1..4294967295: "
+            "on_chain.layout.chunk_size"
+        )
+
+    instance_keys = required_values[("on_chain", "layout", "instance_keys")]
+    instance_keys_path = "on_chain.layout.instance_keys"
+    if not isinstance(instance_keys, list):
+        raise ValueError(f"inputs JSON field must be an array: {instance_keys_path}")
+    for index, key in enumerate(instance_keys):
+        key_path = f"{instance_keys_path}[{index}]"
+        if not isinstance(key, dict):
+            raise ValueError(f"inputs JSON field must be an object: {key_path}")
+        if "symbol" not in key:
+            raise ValueError(f"inputs JSON is missing required field: {key_path}.symbol")
+        symbol = key["symbol"]
+        if not isinstance(symbol, str) or not symbol.strip():
+            raise ValueError(f"inputs JSON field must be a non-empty string: {key_path}.symbol")
+        if "scales_with_n" not in key:
+            raise ValueError(f"inputs JSON is missing required field: {key_path}.scales_with_n")
+        scales_with_n = key["scales_with_n"]
+        if type(scales_with_n) is not bool:
+            raise ValueError(f"inputs JSON field must be a boolean: {key_path}.scales_with_n")
+        if "note" in key and not isinstance(key["note"], str):
+            raise ValueError(f"inputs JSON field must be a string: {key_path}.note")
+
     return inputs
 
 
@@ -80,13 +133,13 @@ def estimate(inputs: dict, n: int, roles: int, lastact: int) -> dict:
     ``roles`` is the number of role holders (independent of ``n``); ``lastact``
     is the number of contributors with a cooldown timestamp entry (``0..n``).
     """
-    chunk_size = int(inputs["on_chain"]["layout"]["chunk_size"])
+    chunk_size = inputs["on_chain"]["layout"]["chunk_size"]
     instance_keys = inputs["on_chain"]["layout"]["instance_keys"]
 
     reg_entries = n
     chunk_entries = math.ceil(n / chunk_size) if n > 0 else 0
-    lastact_entries = min(max(lastact, 0), n)
-    role_entries = max(roles, 0)
+    lastact_entries = lastact
+    role_entries = roles
     persistent_total = reg_entries + chunk_entries + lastact_entries + role_entries
 
     return {
@@ -143,6 +196,12 @@ def main() -> int:
 
     if args.users < 0:
         parser.error("--users must be >= 0")
+    if args.users > MAX_U32:
+        parser.error(f"--users must be <= {MAX_U32}")
+    if args.roles < 0:
+        parser.error("--roles must be >= 0")
+    if args.lastact < 0 or args.lastact > args.users:
+        parser.error("--lastact must be between 0 and --users")
 
     try:
         inputs = load_inputs(args.inputs)

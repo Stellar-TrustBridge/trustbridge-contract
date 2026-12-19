@@ -20,6 +20,7 @@ from typing import Any, Sequence
 #: ``ERROR:`` line to stderr.
 EXIT_OK = 0
 EXIT_OPERATOR_ERROR = 1
+DEFAULT_TIMEOUT_SECONDS = 30.0
 
 #: Common Stellar CLI / RPC failure substrings mapped to operator actions.
 #: Matched case-insensitively against CLI stderr; the first match wins.
@@ -122,16 +123,73 @@ class StellarCLIError(RuntimeError):
         returncode: int,
         stderr: str,
         hint: str | None = None,
+        *,
+        reason_code: str = "cli_exit",
+        timeout_seconds: float | None = None,
     ) -> None:
-        self.command = tuple(command)
+        self.command, redactions = _redacted_command(command)
         self.returncode = returncode
-        self.stderr = stderr.strip()
-        self.hint = hint if hint is not None else actionable_hint(self.stderr)
+        self.stderr = _redact_text(stderr.strip(), redactions)
+        self.reason_code = reason_code
+        self.timeout_seconds = timeout_seconds
+        self.hint = hint if hint is not None else actionable_hint(stderr)
         detail = self.stderr or "no error output"
         message = f"stellar CLI exited with {returncode}: {detail}"
+        if timeout_seconds is not None:
+            message = f"stellar CLI timed out after {timeout_seconds:g} seconds: {detail}"
         if self.hint:
             message += f"\n{self.hint}"
         super().__init__(message)
+
+
+def _redacted_command(command: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Hide option values and method arguments from diagnostics."""
+    safe = list(command)
+    redactions: list[str] = []
+    index = 1
+    after_separator = False
+    method_seen = False
+    while index < len(command):
+        token = command[index]
+        if token == "--" and not after_separator:
+            after_separator = True
+            index += 1
+            continue
+        if after_separator and not method_seen:
+            method_seen = True
+            index += 1
+            continue
+        if token.startswith("--") and "=" in token:
+            option, value = token.split("=", 1)
+            if value:
+                redactions.append(value)
+                safe[index] = f"{option}=<redacted>"
+        elif token.startswith("-"):
+            if index + 1 < len(command) and command[index + 1] != "--":
+                value = command[index + 1]
+                redactions.append(value)
+                safe[index + 1] = "<redacted>"
+                index += 1
+        elif after_separator:
+            redactions.append(token)
+            safe[index] = "<redacted>"
+        index += 1
+    return tuple(safe), tuple(dict.fromkeys(redactions))
+
+
+def _redact_text(text: str, values: Sequence[str]) -> str:
+    for value in sorted(values, key=len, reverse=True):
+        if value:
+            text = text.replace(value, "<redacted>")
+    return text
+
+
+def _timeout_output(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return value
 
 
 @dataclass(frozen=True)
@@ -162,15 +220,19 @@ class TrustBridgeClient:
         source: str,
         network: str = "testnet",
         stellar: str | None = None,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         if not contract_id:
             raise ValueError("contract_id is required")
         if not source:
             raise ValueError("source is required")
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
         self.contract_id = contract_id
         self.source = source
         self.network = network
         self.stellar = stellar or os.environ.get("STELLAR", "stellar")
+        self.timeout_seconds = timeout_seconds
 
     def _invoke(self, method: str, args: Sequence[str] = (), send: bool = False) -> Any:
         command = [
@@ -188,7 +250,24 @@ class TrustBridgeClient:
             command.append("--send=yes")
         command.extend(["--", method, *args])
         try:
-            completed = subprocess.run(command, text=True, capture_output=True, check=False)
+            completed = subprocess.run(
+                command,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=self.timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            stderr = _timeout_output(exc.stderr) or _timeout_output(exc.output)
+            raise StellarCLIError(
+                command,
+                124,
+                stderr or "no error output",
+                hint=f"HINT: Stellar CLI exceeded the {self.timeout_seconds:g}-second timeout — check RPC "
+                "connectivity and retry with backoff.",
+                reason_code="timeout",
+                timeout_seconds=self.timeout_seconds,
+            ) from None
         except FileNotFoundError as exc:
             raise StellarCLIError(
                 command,
@@ -196,6 +275,7 @@ class TrustBridgeClient:
                 f"stellar CLI not found ({self.stellar}): {exc}",
                 hint=f"HINT: Stellar CLI binary '{self.stellar}' is missing — install stellar-cli >= 26.x "
                 "and ensure it is on PATH, or set STELLAR=<path-to-binary>.",
+                reason_code="cli_unavailable",
             ) from exc
         except OSError as exc:
             raise StellarCLIError(
@@ -203,18 +283,25 @@ class TrustBridgeClient:
                 127,
                 f"failed to execute stellar CLI ({self.stellar}): {exc}",
                 hint=f"HINT: Could not execute '{self.stellar}' — check the STELLAR env var and file permissions, then retry.",
+                reason_code="cli_unavailable",
             ) from exc
         if completed.returncode:
-            raise StellarCLIError(command, completed.returncode, completed.stderr or completed.stdout)
+            raise StellarCLIError(
+                command,
+                completed.returncode,
+                completed.stderr or completed.stdout,
+                reason_code="cli_exit",
+            )
         try:
             return json.loads(completed.stdout)
         except json.JSONDecodeError as exc:
             raise StellarCLIError(
                 command,
                 0,
-                f"invalid JSON response: {exc}: {completed.stdout!r}",
+                f"invalid JSON response: {exc}: {completed.stdout}",
                 hint="HINT: The CLI printed non-JSON output — check the Stellar CLI version (>= 26.x) and "
                 "re-run with `-- <fn> --help` to confirm the deployed contract exposes this method.",
+                reason_code="invalid_json",
             ) from exc
 
     @staticmethod
