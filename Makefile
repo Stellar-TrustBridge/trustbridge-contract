@@ -49,7 +49,7 @@ FUTURENET_DRY_RUN ?= false
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
-	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
+	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry payout-allowlist dr-test \
 	test-futurenet-smoke assert-build invoke-verify invoke-revoke-verification \
 	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
@@ -693,6 +693,11 @@ ttl-keeper: require-contract-id ## Extend TTL for all registry records — see d
 		./scripts/ttl_keeper.sh \
 		$(if $(filter true,$(TTL_KEEPER_DRY_RUN)),--dry-run,) \
 		$(if $(TTL_KEEPER_BATCH_SIZE),--batch-size $(TTL_KEEPER_BATCH_SIZE),)
+
+payout-allowlist: ## Generate verified-only payout allowlist CSV (NETWORK, CONTRACT_ID, SOURCE=default, EXPORT_FILE/OUTPUT_FILE)
+	@test -n "$(strip $(CONTRACT_ID))" || { echo "ERROR: CONTRACT_ID is required (make payout-allowlist NETWORK=testnet CONTRACT_ID=C...)" >&2; exit 1; }
+	@test -n "$(strip $(NETWORK))" || { echo "ERROR: NETWORK is required (testnet|futurenet|mainnet)" >&2; exit 1; }
+	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/payout_allowlist.sh
 
 export-registry: require-contract-id ## Export full registry to JSON (admin) — see docs/DEPLOYMENT.md#registry-export--import (SOURCE=admin, CONTRACT_ID, EXPORT_FILE)
 	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/export_registry.sh
