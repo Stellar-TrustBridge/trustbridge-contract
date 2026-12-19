@@ -802,6 +802,8 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
 ```
 
 - **Auth:** current admin. No-op if nothing pending.
+  Cancellation is idempotent: calling it twice, or canceling with no pending
+  proposal, succeeds and leaves the transfer slot empty.
 
 #### `execute_admin_transfer`
 

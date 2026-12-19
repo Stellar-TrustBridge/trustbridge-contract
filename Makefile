@@ -55,7 +55,7 @@ FUTURENET_DRY_RUN ?= false
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
 	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
-	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export
+	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export demo-e2e test-demo-e2e
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
@@ -666,6 +666,15 @@ futurenet-smoke: ## Deploy and smoke-check Futurenet using pinned RPC and Friend
 	ADMIN=$(ADMIN) SOURCE=$(SOURCE) IDENTITY=$(FUTURENET_IDENTITY) \
 		RPC_URL=$(FUTURENET_RPC_URL) FRIENDBOT_URL=$(FUTURENET_FRIENDBOT_URL) \
 		STELLAR=$(STELLAR) DRY_RUN=$(FUTURENET_DRY_RUN) ./scripts/futurenet_smoke_test.sh
+
+demo-e2e: ## Run the register -> lookup -> verify -> export demo
+	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) ADMIN=$(ADMIN) \
+		NETWORK=$(NETWORK) STELLAR=$(STELLAR) \
+		E2E_GITHUB_USER=$(GITHUB_USER) E2E_STELLAR_ADDR=$(STELLAR_ADDR) \
+		./scripts/demo_e2e.sh
+
+test-demo-e2e: ## Offline happy/failure tests for scripts/demo_e2e.sh
+	./scripts/test_demo_e2e.sh
 
 test-futurenet-smoke: ## Offline smoke-script test (dry-run, happy path, and failure paths)
 	./scripts/test_futurenet_smoke.sh

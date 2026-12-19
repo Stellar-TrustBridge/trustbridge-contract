@@ -527,6 +527,16 @@ fn plan(fx: &Fixture, op: &str, caller: &Address) -> Call {
             fx.setup(|e| TrustBridgeContract::add_reserved(e.clone(), fx.s("reserved")).unwrap());
             call("remove_reserved", vec![env, fx.s("reserved").into_val(env)])
         }
+        "propose_admin_transfer" => call(
+            "propose_admin_transfer",
+            vec![env, fx.second_admin.clone().into_val(env), 60u64.into_val(env)],
+        ),
+        "cancel_admin_transfer" => call("cancel_admin_transfer", vec![env]),
+        "execute_admin_transfer" => call(
+            "execute_admin_transfer",
+            vec![env, c.into_val(env)],
+        ),
+        "get_admin_transfer" => call("get_admin_transfer", vec![env]),
         "get_reserved_list" => call("get_reserved_list", vec![env]),
         "compact_index" => call("compact_index", vec![env]),
         "repair_index" => call("repair_index", vec![env, false.into_val(env)]),
@@ -785,4 +795,55 @@ fn every_auth_gated_entrypoint_has_a_matrix_row() {
         missing.is_empty(),
         "auth-gated entrypoints missing from tests/auth_matrix.csv: {missing:?}"
     );
+}
+
+#[test]
+fn test_admin_transfer_proposal_overwrites_and_cancel_is_idempotent() {
+    let fx = Fixture::new();
+    fx.setup(|env| {
+        TrustBridgeContract::propose_admin_transfer(
+            env.clone(),
+            fx.second_admin.clone(),
+            60,
+        )
+        .unwrap();
+        let first = TrustBridgeContract::get_admin_transfer(env.clone()).unwrap();
+        assert_eq!(first.new_admin, fx.second_admin);
+
+        TrustBridgeContract::propose_admin_transfer(
+            env.clone(),
+            fx.upgrader.clone(),
+            120,
+        )
+        .unwrap();
+        let overwritten = TrustBridgeContract::get_admin_transfer(env.clone()).unwrap();
+        assert_eq!(overwritten.new_admin, fx.upgrader);
+        assert_eq!(overwritten.executable_at, 1_120);
+
+        TrustBridgeContract::cancel_admin_transfer(env.clone()).unwrap();
+        assert!(TrustBridgeContract::get_admin_transfer(env.clone()).is_none());
+        TrustBridgeContract::cancel_admin_transfer(env.clone()).unwrap();
+        assert!(TrustBridgeContract::get_admin_transfer(env.clone()).is_none());
+    });
+}
+
+#[test]
+fn test_admin_transfer_wrong_candidate_is_not_authorized() {
+    let fx = Fixture::new();
+    fx.setup(|env| {
+        TrustBridgeContract::propose_admin_transfer(
+            env.clone(),
+            fx.second_admin.clone(),
+            60,
+        )
+        .unwrap();
+    });
+
+    fx.env.mock_all_auths();
+    fx.env.as_contract(&fx.contract_id, || {
+        assert_eq!(
+            TrustBridgeContract::execute_admin_transfer(fx.env.clone(), fx.random.clone()),
+            Err(ContractError::NotAuthorized)
+        );
+    });
 }

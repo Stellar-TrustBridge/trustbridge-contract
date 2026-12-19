@@ -36,6 +36,10 @@ if [[ -z "$STELLAR_ADDR" ]]; then
   echo "ERROR: set E2E_STELLAR_ADDR=<G...> for the demo registration."
   exit 1
 fi
+if [[ "$NETWORK" == "mainnet" ]]; then
+  echo "ERROR: demo_e2e.sh refuses mainnet; use testnet or futurenet."
+  exit 1
+fi
 
 export NETWORK SOURCE
 

@@ -35,6 +35,37 @@ out of the repo, and default to **testnet** (never mainnet).
 
 ---
 
+## `demo_e2e.sh` — onboarding happy path
+
+Runs the live contract sequence: pre-flight `get_stats`, register, lookup,
+admin verify, paginated admin export, and public paginated export.
+
+```bash
+CONTRACT_ID=C... SOURCE=default ADMIN=G... \
+E2E_STELLAR_ADDR=G... E2E_GITHUB_USER=demo-user \
+make demo-e2e
+
+# Equivalent direct invocation:
+CONTRACT_ID=C... SOURCE=default ADMIN=G... \
+E2E_STELLAR_ADDR=G... ./scripts/demo_e2e.sh
+```
+
+Required inputs: `CONTRACT_ID`, `ADMIN`, and `E2E_STELLAR_ADDR`.
+Optional inputs: `SOURCE` (default `default`), `NETWORK` (default `testnet`,
+never `mainnet`), `E2E_GITHUB_USER` (default `e2e-demo-user`), and `STELLAR`
+(default `stellar`). The Make target also accepts `GITHUB_USER` and
+`STELLAR_ADDR` as aliases for the demo script variables.
+
+Offline coverage:
+
+```bash
+make test-demo-e2e
+# PASS: demo_e2e.sh happy path, required-input failure, mainnet refusal,
+#       and lookup failure
+```
+
+---
+
 ## `event_indexer.sh` — reference event-indexing service
 
 `docs/DASHBOARD_SYNC.md` and `docs/EVENT_INDEXING.md` describe how a dashboard

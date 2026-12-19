@@ -440,7 +440,7 @@ Issue #4).
 | 20 | `ChallengeActive` | `register` attempted while a challenge is active on the username |
 | 21 | `InvalidPauseReason` | `pause` / `unpause` / `set_paused` given an unrecognized reason code |
 | 22 | `AlreadyReserved` | `add_reserved` for a username already on the reserved list |
-| 23 | `NotReserved` | `remove_reserved` for a username not on the reserved list |
+| 23 | `NotReserved` | Legacy reserved-name error code; `remove_reserved` is now idempotent and returns `Ok` |
 | 24 | `UsernameReserved` | `register` for a username on the reserved list |
 | 25 | `ReservedListFull` | Reserved list has reached its maximum size |
 | 26 | `AdminTransferPending` | `propose_admin_transfer` while a transfer is already pending |

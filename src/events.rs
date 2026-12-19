@@ -22,6 +22,33 @@ use soroban_sdk::{contractevent, Address, BytesN, String, Symbol};
 
 use crate::domain::EventDomain;
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminTransferProposedEvent {
+    #[topic]
+    pub new_admin: Address,
+    pub proposed_by: Address,
+    pub executable_at: u64,
+    pub timestamp: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminTransferCancelledEvent {
+    #[topic]
+    pub cancelled_by: Address,
+    pub timestamp: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminTransferExecutedEvent {
+    #[topic]
+    pub new_admin: Address,
+    pub previous_admin: Address,
+    pub timestamp: u64,
+}
+
 /// Emitted when a GitHub username is registered or re-registered to a Stellar address.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]

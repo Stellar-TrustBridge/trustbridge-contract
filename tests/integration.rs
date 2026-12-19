@@ -40,6 +40,51 @@ fn s(env: &Env, text: &str) -> String {
     String::from_str(env, text)
 }
 
+/// The registration cooldown expires at the exact `last_action + cooldown`
+/// timestamp: one second before remains active, exactly at the boundary does not.
+#[test]
+fn test_is_registration_in_cooldown_exact_expiry_boundary() {
+    let (env, _admin, user1, user2, contract_id) = setup_test_env();
+    let username = s(&env, "boundary");
+
+    env.ledger().set_timestamp(1_000);
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::set_cooldown(env.clone(), 100).unwrap();
+        TrustBridgeContract::register(
+            env.clone(),
+            username.clone(),
+            user1.clone(),
+            Vec::new(&env),
+        )
+        .unwrap();
+    });
+
+    env.ledger().set_timestamp(1_099);
+    env.as_contract(&contract_id, || {
+        assert!(TrustBridgeContract::is_registration_in_cooldown(
+            env.clone(),
+            username.clone()
+        ));
+    });
+
+    env.ledger().set_timestamp(1_100);
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        assert!(!TrustBridgeContract::is_registration_in_cooldown(
+            env.clone(),
+            username.clone()
+        ));
+        TrustBridgeContract::register(
+            env.clone(),
+            username,
+            user2,
+            Vec::new(&env),
+        )
+        .unwrap();
+    });
+}
+
 fn record_ttl(env: &Env, contract_id: &Address, username: &String) -> u32 {
     use soroban_sdk::testutils::storage::Persistent as _;
     env.as_contract(contract_id, || {

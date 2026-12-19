@@ -25,6 +25,9 @@ pub use domain::{
 };
 pub use error::{ContractError, ErrorCategory};
 pub use events::{
+    AdminTransferCancelledEvent,
+    AdminTransferExecutedEvent,
+    AdminTransferProposedEvent,
     AttestationClearedEvent,
     // Audit config (Issue #412)
     AuditConfigChangedEvent,
@@ -75,7 +78,7 @@ pub use storage::{
     HealthSnapshot, PauseReason, PendingBatchRemove, PendingRoleGrant, PendingRotation,
     RecordProof, RepairReport, Role, RoleHolder, Stats, VerificationConfig, VerifierAllowEntry,
     WasmAttestation, WasmProvenance, LAST_UPG_KEY, MAX_AUDIT_LOG_ENTRIES, MAX_FALLBACK_ADDRESSES,
-    MAX_VERIFIERS,
+    MAX_VERIFIERS, AdminTransferProposal,
 };
 pub use version::Version;
 
@@ -85,6 +88,10 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, String, Symbol, 
 
 use crate::storage::{
     add_to_index, add_verifier as storage_add_verifier, build_record_proof,
+    clear_admin_transfer as storage_clear_admin_transfer,
+    get_admin_transfer as storage_get_admin_transfer,
+    set_admin_transfer as storage_set_admin_transfer,
+    set_admin,
     bump_ever_verified_count, charge_verify_rate, clear_pending_reverify, get_admin,
     get_audit_config as storage_get_audit_config, get_audit_logs, get_audit_stats, get_challenge,
     get_cooldown as storage_get_cooldown, get_count, get_emergency_pause, get_emergency_pause_ts,
@@ -4802,6 +4809,90 @@ impl TrustBridgeContract {
         is_admin_caller(&env, &caller)
     }
 
+    /// Proposes a time-delayed admin transfer. Re-proposing overwrites the
+    /// pending proposal so the current admin can correct the candidate or delay.
+    pub fn propose_admin_transfer(
+        env: Env,
+        new_admin: Address,
+        delay_seconds: u64,
+    ) -> Result<(), ContractError> {
+        require_initialized(&env)?;
+        require_not_paused(&env)?;
+        if is_zero_address(&env, &new_admin) {
+            return Err(ContractError::ZeroAddress);
+        }
+        let admin = get_admin(&env)?;
+        admin.require_auth();
+        let timestamp = env.ledger().timestamp();
+        let proposal = AdminTransferProposal {
+            new_admin: new_admin.clone(),
+            proposed_by: admin,
+            proposed_at: timestamp,
+            executable_at: timestamp.saturating_add(delay_seconds),
+        };
+        storage_set_admin_transfer(&env, &proposal);
+        AdminTransferProposedEvent {
+            new_admin,
+            proposed_by: proposal.proposed_by.clone(),
+            executable_at: proposal.executable_at,
+            timestamp,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Cancels a pending admin transfer. This is a no-op and succeeds if no
+    /// proposal is pending.
+    pub fn cancel_admin_transfer(env: Env) -> Result<(), ContractError> {
+        require_initialized(&env)?;
+        let admin = get_admin(&env)?;
+        admin.require_auth();
+        storage_clear_admin_transfer(&env);
+        AdminTransferCancelledEvent {
+            cancelled_by: admin,
+            timestamp: env.ledger().timestamp(),
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Executes a pending transfer after the configured delay. The proposed
+    /// new admin must sign and become the sole stored admin atomically.
+    pub fn execute_admin_transfer(env: Env, caller: Address) -> Result<(), ContractError> {
+        require_initialized(&env)?;
+        require_not_paused(&env)?;
+        if is_zero_address(&env, &caller) {
+            return Err(ContractError::ZeroAddress);
+        }
+        caller.require_auth();
+        let previous_admin = get_admin(&env)?;
+        let proposal =
+            storage_get_admin_transfer(&env).ok_or(ContractError::NoPendingAdminTransfer)?;
+        if proposal.new_admin != caller {
+            return Err(ContractError::NotAuthorized);
+        }
+        if env.ledger().timestamp() < proposal.executable_at {
+            return Err(ContractError::AdminTransferDelayActive);
+        }
+        storage_clear_admin_transfer(&env);
+        storage_remove_role(&env, &previous_admin);
+        set_admin(&env, &caller);
+        storage_set_role(&env, &caller, &Role::Admin);
+        AdminTransferExecutedEvent {
+            new_admin: caller,
+            previous_admin,
+            timestamp: env.ledger().timestamp(),
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Returns the pending admin transfer proposal, if one exists.
+    #[must_use]
+    pub fn get_admin_transfer(env: Env) -> Option<AdminTransferProposal> {
+        storage_get_admin_transfer(&env)
+    }
+
     /// Returns `true` if `github_username` is still within the registration cooldown window.
     ///
     /// Read-only; no auth required. The cooldown period is set by `set_cooldown`. Returns
@@ -4854,7 +4945,7 @@ impl TrustBridgeContract {
     ///
     /// - [`ContractError::NotInitialized`] if `initialize` has not been called.
     /// - [`ContractError::NotAuthorized`] if the caller is not the contract admin.
-    /// - [`ContractError::NotReserved`] if the username is not currently reserved.
+    /// Removing an absent name is idempotent and succeeds without mutation.
     pub fn remove_reserved(env: Env, username: String) -> Result<(), ContractError> {
         require_initialized(&env)?;
         let admin = get_admin(&env)?;
