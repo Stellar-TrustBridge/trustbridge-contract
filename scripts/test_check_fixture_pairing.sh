@@ -2,7 +2,7 @@
 # Offline self-test for check_fixture_pairing.sh (Issue #988).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECKER="$SCRIPT_DIR/check_fixture_pairing.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
