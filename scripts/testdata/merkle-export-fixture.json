@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "contract_id": "C0000000000000000000000000000000000000000000000000000000000000000",
+  "network": "testnet",
+  "exported_at": "2026-12-19T00:00:00Z",
+  "count": 4,
+  "records": [
+    {"github_username":"alice","stellar_address":"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","verified":true,"registered_at":100},
+    {"github_username":"bob","stellar_address":"GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","verified":false,"registered_at":200},
+    {"github_username":"carol","stellar_address":"GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","verified":true,"registered_at":300},
+    {"github_username":"dave","stellar_address":"GDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD","verified":true,"registered_at":400}
+  ],
+  "pages": [
+    {
+      "cursor": 0,
+      "merkle_root": "e18b42485f58d19485195b0432f14ba84c25a0d4d90801ce525679cffb588305",
+      "records": [
+        {"github_username":"alice","stellar_address":"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","verified":true,"registered_at":100},
+        {"github_username":"bob","stellar_address":"GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","verified":false,"registered_at":200}
+      ]
+    },
+    {
+      "cursor": 2,
+      "merkle_root": "f36e459338855202d7aa6fa171c122195120dfc15ff4ddf4ea37bfea91eedad9",
+      "records": [
+        {"github_username":"carol","stellar_address":"GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC","verified":true,"registered_at":300},
+        {"github_username":"dave","stellar_address":"GDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD","verified":true,"registered_at":400}
+      ]
+    }
+  ]
+}
