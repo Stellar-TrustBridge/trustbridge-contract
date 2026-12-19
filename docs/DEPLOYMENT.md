@@ -261,6 +261,55 @@ expected to fail fast until the contract is unpaused.
 This mode is an operator procedure, not a new ABI surface, so it does not
 change the public contract interface.
 
+
+## WASM Provenance Verification (Issue #1000)
+
+\`get_provenance\` is the read-only record of the most recently applied WASM
+upgrade. A newly initialized instance has no provenance record: \`PROV_KEY\` is
+absent and \`get_wasm_provenance\` returns \`None\`. Staging a hash or creating a
+multisig proposal is only an intent record; neither operation proves that the
+new code was applied.
+
+After the multisig proposal reaches its approval threshold and delay, a
+successful \`execute_upgrade\` writes the deployed hash, previous hash (when
+available), authorising address, ledger timestamp, version, and attestation
+status to provenance. The integration test exercises this path with a
+pre-built WASM under the \`wasm-test\` feature. Failed execution and cancellation
+must leave provenance absent/unchanged and must not write \`LAST_UPG_KEY\`.
+
+Run the storage accessor and failure-path regressions locally:
+
+\`\`\`bash
+cargo test provenance_is_absent_until_first_upgrade_and_round_trips_under_prov_key
+cargo test --test multisig_upgrade
+\`\`\`
+
+To exercise the actual code replacement happy path, build the contract WASM
+first and run:
+
+\`\`\`bash
+make build
+cargo test --test multisig_upgrade --features wasm-test test_successful_execute_after_threshold_and_delay -- --exact
+\`\`\`
+
+Representative successful storage-test output:
+
+\`\`\`text
+running 1 test
+test storage::wasm_provenance_storage_tests::provenance_is_absent_until_first_upgrade_and_round_trips_under_prov_key ... ok
+
+test result: ok. 1 passed; 0 failed
+\`\`\`
+
+**Operator risk note:** provenance is an audit record of the last applied
+upgrade, not a guarantee that the deployed binary is safe or healthy. Do not
+treat a staged hash, an approved proposal, or a successful transaction
+submission as proof of deployment. After execution, read \`get_provenance\`,
+compare its hash with the release artifact and independently query the
+deployed WASM hash, then run the post-upgrade health checks before unpausing
+writes. A failed or cancelled proposal must never be described operationally
+as an applied upgrade.
+
 ## Failed WASM Apply Rollback / Forward-Fix
 
 If a WASM upgrade is applied but post-upgrade health checks fail, treat the

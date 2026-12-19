@@ -155,6 +155,41 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
   resume writes — you must also `clear_emergency_pause`. Check both:
   `-- is_paused` and `-- is_emergency_paused`.
 
+#### Pause rehearsal script
+
+`scripts/simulate_pause.sh` exercises pause, verifies that a registration is
+rejected specifically with the `Paused` contract error, unpauses, and verifies
+that registration works again. It accepts a contract ID, optional network
+(default `testnet`), optional source identity (default `default`), and the
+`--i-understand-mainnet` acknowledgement:
+
+```bash
+./scripts/simulate_pause.sh "$CONTRACT_ID" testnet admin
+
+# Mainnet and its `public` alias are refused unless explicitly acknowledged:
+./scripts/simulate_pause.sh "$CONTRACT_ID" mainnet admin --i-understand-mainnet
+```
+
+The contract ID must be a 56-character Stellar contract StrKey (`C` followed
+by 55 base32 characters). Missing, malformed, excessive, or unsafe arguments
+exit `2` before invoking the CLI. After attempting the pause, the script
+registers an exit cleanup that attempts `unpause --reason-code 4` on every
+failure path; if cleanup fails, the script reports that the operator must
+check `is_paused` and unpause manually. The rehearsal uses `pause` reason code
+`1` (maintenance), `unpause` reason code `4`, and the repository's built-in
+test identity/address. It submits real transactions: even with the mainnet
+acknowledgement, it briefly pauses the live contract and attempts a test
+registration. Use it only with explicit operational approval; it is not a
+dry-run or an incident-response substitute. Set `STELLAR` to select a
+non-default CLI executable.
+
+Offline regression test:
+
+```bash
+make test-simulate-pause
+# PASS: simulate_pause.sh validation, mainnet guard, happy path, and cleanup
+```
+
 #### `set_paused` — idempotent pause toggle (indexer-friendly)
 
 ```bash

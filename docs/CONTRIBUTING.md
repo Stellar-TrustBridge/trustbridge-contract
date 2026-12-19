@@ -46,6 +46,8 @@ build / wasm-size). Every pull request and push to `main` runs these jobs from
 | `build` | `make build` (`stellar contract build`), `make wasm-size`, `make wasm-hash-pin WASM_HASH_STRICT=1` |
 | `abi-consistency` | `./scripts/check_error_codes.sh` (`make error-codes`) and `./scripts/check_event_topics.sh` (`make event-topics`) — fails on any `ContractError` / event-topic drift; `make storage-rent-estimator` also checks golden output and stable invalid-input errors |
 | `storage-budgets` | `make storage-help-check`, `make storage-footprint-check`, and `make storage-rent-check` |
+| `check` (fixture gate) | `make fixture-pairing-self-test` and `make fixture-pairing BASE_REF=origin/<PR base>`; the workflow fetches full history and uses `github.base_ref` for pull requests |
+| `check` (offline script tests) | `make test-payout-allowlist` and `make test-verify-merkle-export` (Python standard library only) |
 | `oracle-proof-tests` | `cargo test --lib oracle_proof` |
 | `cargo-deny` | `cargo deny --config deny.toml check` (see [Supply-chain checks](#supply-chain-checks)) |
 | `mutants` | `cargo mutants --config mutants.toml --file src/utils.rs` — nightly and `workflow_dispatch` only (see [Mutation Testing](#mutation-testing--utilsrs-issue-243)) |
@@ -79,6 +81,26 @@ make build
 
 The Rust channel remains controlled by `rust-toolchain.toml`; the container
 uses the stable Rust image to match CI.
+
+
+### Pull-request fixture pairing (Issue #988)
+
+When changing Rust differential fixtures under \`tests/testdata/bindings/\`,
+\`tests/generate_xdr_fixtures.rs\`, \`tests/bindings_golden.rs\`, or
+\`abi/export_page.layout.golden\`, include the corresponding update under
+\`ts-differential-tests/\` in the same pull request. The reverse direction is
+also checked for TypeScript fixture updates. Run the gate against the branch
+the PR actually targets:
+
+\`\`\`bash
+make fixture-pairing BASE_REF=origin/main
+make fixture-pairing-self-test
+\`\`\`
+
+For PRs targeting another base branch, replace \`origin/main\` with that
+remote-tracking ref. CI checks out full history and selects
+\`origin/\${{ github.base_ref }}\` automatically. The self-test verifies that a
+Rust-only fixture change fails before a matching TypeScript update is added.
 
 ---
 
