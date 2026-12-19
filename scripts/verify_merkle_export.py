@@ -68,6 +68,17 @@ def verify_export(path: Path) -> int:
         if actual != expected:
             raise ValueError(f"page {index} (cursor {page.get('cursor')}) Merkle root mismatch")
         total += len(page["records"])
+
+    # export_registry.py stores both the flattened record list and the ordered
+    # page list. Comparing them detects omitted, duplicated, or reordered pages
+    # even when each remaining page has a self-consistent Merkle root.
+    flattened = [record for page in pages for record in page["records"]]
+    records = document.get("records")
+    if not isinstance(records, list) or flattened != records:
+        raise ValueError("pages are out of order or incomplete: flattened page records do not match export records")
+    if document.get("count") is not None and document["count"] != len(records):
+        raise ValueError("export count does not match the flattened page records")
+
     print(f"Verified {len(pages)} page(s), {total} record(s): Merkle roots match")
     return 0
 
