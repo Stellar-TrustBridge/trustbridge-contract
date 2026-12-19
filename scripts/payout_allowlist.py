@@ -47,6 +47,17 @@ def is_valid_payout_address(address: str) -> bool:
     return bool(address) and PAYOUT_ADDRESS_RE.match(address) is not None
 
 
+def safe_csv_cell(value: object) -> object:
+    """Prefix spreadsheet formula-leading text so CSV exports open safely.
+
+    CSV quoting protects delimiters, not spreadsheet formula execution. Apply
+    this to every string field, including usernames and opt-in invalid
+    addresses, before handing values to DictWriter.
+    """
+    if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
+        return "'" + value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--contract", default=os.environ.get("CONTRACT_ID"), help="deployed contract ID")
@@ -112,7 +123,7 @@ def main() -> int:
     with output.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows([{key: safe_csv_cell(value) for key, value in row.items()} for row in rows])
 
     print(
         f"Wrote {len(rows)} row(s) to {output} "

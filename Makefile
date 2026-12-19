@@ -19,6 +19,7 @@ THRESHOLD   ?=
 USERNAMES   ?=
 FUZZ_SEEDS  ?=
 FUZZ_RUNS   ?= 1000
+BASE_REF    ?= origin/main
 CURSOR_SOAK_ITERATIONS ?= 512
 REGISTER_VERIFY_SOAK_ITERATIONS ?= 100
 BENCH_OUT   ?= bench-results.txt
@@ -53,7 +54,7 @@ FUTURENET_DRY_RUN ?= false
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
 	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
-	xdr-fixtures diff-test version-parity-check
+	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
@@ -86,6 +87,18 @@ xdr-fixtures: ## Generate XDR fixtures for differential tests
 
 diff-test: ## Run TypeScript differential tests
 	cd ts-differential-tests && npm ci && npm test
+
+test-payout-allowlist: ## Run offline payout allowlist regression tests (stdlib only)
+	python3 scripts/test_payout_allowlist.py
+
+test-verify-merkle-export: ## Run offline Merkle export verifier regression tests (stdlib only)
+	python3 scripts/test_verify_merkle_export.py
+
+fixture-pairing: ## Require Rust/TypeScript differential fixture changes to ship together
+	bash scripts/check_fixture_pairing.sh "$(BASE_REF)"
+
+fixture-pairing-self-test: ## Prove the fixture-pairing gate rejects a Rust-only fixture change
+	bash scripts/test_check_fixture_pairing.sh
 
 fuzz: ## Run the invariant property fuzzing suite (seeds: tests/fuzz/seeds.txt or FUZZ_SEEDS=0x1,0x2,...)
 	@out=$$(FUZZ_SEEDS="$(FUZZ_SEEDS)" cargo test --lib fuzz -- --nocapture 2>&1) || { echo "$$out"; exit 1; }; \

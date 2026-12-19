@@ -58,3 +58,23 @@ write these files itself. The second command verifies the committed fixture
 data against the TypeScript decoder. Regenerate and review all affected golden
 pairs when a payload changes; bump `fixture_version` if the layout is
 incompatible. No additional environment variables are required.
+
+
+## Pull-request fixture pairing gate (Issue #988)
+
+Changes to Rust-side differential fixtures must be accompanied by the matching
+TypeScript decoder/test update, and TypeScript fixture changes must be paired
+with the Rust golden update. CI runs \`make fixture-pairing\` against the actual
+pull-request base ref (with full Git history available from checkout), so a PR
+targeting a non-default branch is compared to that branch rather than assuming
+\`main\`.
+
+Run the gate locally with:
+
+\`\`\`bash
+make fixture-pairing BASE_REF=origin/main
+make fixture-pairing-self-test
+\`\`\`
+
+The self-test creates a temporary Git repository and confirms that a
+Rust-fixture-only change fails while a paired Rust/TypeScript change passes.
