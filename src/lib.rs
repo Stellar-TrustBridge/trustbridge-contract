@@ -3513,13 +3513,13 @@ impl TrustBridgeContract {
     /// this issue's conformance matrix now guards against, and it has been
     /// removed.
     ///
-    /// **Persistent-chunk reads only (dual-index audit).** This reads from
-    /// [`get_public_paginated_internal`], which walks the persistent chunked
-    /// index directly, rather than [`get_registered_paginated_internal`],
-    /// which loads the whole legacy flat index out of instance storage on
-    /// every call. Being unauthenticated and pause-exempt, this is the path
-    /// most exposed to that cost, so it must never fall back to the flat-index
-    /// scan. See the dual-index audit note in `docs/DASHBOARD_SYNC.md`.
+    /// **Persistent-chunk reads only (dual-index audit).** This walks the
+    /// persistent chunked index directly, rather than loading the whole legacy
+    /// flat index out of instance storage on every call (which is what the
+    /// admin paginated read does). Being unauthenticated and pause-exempt,
+    /// this is the path most exposed to that cost, so it must never fall back
+    /// to the flat-index scan. See the dual-index audit note in
+    /// `docs/DASHBOARD_SYNC.md`.
     ///
     /// # Errors
     ///
