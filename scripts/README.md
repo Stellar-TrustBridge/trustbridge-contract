@@ -19,7 +19,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_trustbridge_client.py` | Offline tests for client success, CLI exit, invalid JSON, timeout, and argument redaction. |
 | `verify_merkle_export.py` | Recompute and verify each page's Merkle root from a captured registry export (Issue #718). |
 | `test_verify_merkle_export.py` | Offline tests against the committed multi-page export fixture, including tamper, reorder, and omission cases (Issue #989). |
-| `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, and CSV formula escaping (Issue #990). |
+| `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, CSV formula escaping, and byte-for-byte row round-trips (Issues #990, #1057). |
 | `test_check_fixture_pairing.sh` | Self-test proving the pull-request fixture gate rejects Rust-only fixture changes (Issue #988). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
 | Dry-run export validation | `CONTRACT_ID=C... SOURCE=admin python3 scripts/export_registry.py --dry-run` — exits 0 on valid attestation, writes nothing, prints count + merkle root. |
