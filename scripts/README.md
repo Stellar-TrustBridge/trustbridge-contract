@@ -22,6 +22,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, and CSV formula escaping (Issue #990). |
 | `test_check_fixture_pairing.sh` | Self-test proving the pull-request fixture gate rejects Rust-only fixture changes (Issue #988). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
+| `test_validate_registry.sh` | Offline regression test for `validate_registry.sh` using a stub Stellar CLI (happy path, address/verified/missing-on-chain/extra-on-chain mismatches, malformed JSON, and usage errors with exact exit codes and messages). Run with `make test-validate-registry`. |
 | Dry-run export validation | `CONTRACT_ID=C... SOURCE=admin python3 scripts/export_registry.py --dry-run` — exits 0 on valid attestation, writes nothing, prints count + merkle root. |
 | Offline Merkle verification | `python3 scripts/verify_merkle_export.py registry-export-testnet.json` — no network or signer required; exits non-zero for missing roots, malformed pages, or mismatches. |
 | Offline operator regression tests | `make test-payout-allowlist test-verify-merkle-export` — stdlib-only; no Stellar CLI, network, or credentials required. |

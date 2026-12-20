@@ -646,6 +646,9 @@ The script reports every mismatch it finds and exits `1` if any are present,
 | `VERIFIED_MISMATCH` | `verified` flag differs between export and chain |
 | `MISSING_FROM_EXPORT` | Contract has the username; the export file does not (`ADMIN_SOURCE` only) |
 
+Offline regression tests for these cases (stub Stellar CLI, no network or
+credentials) run with `make test-validate-registry`.
+
 For machine consumers, set `REPORT_FILE` to emit a versioned JSON report with
 the same categories plus `get_stats()` counter proofs:
 
