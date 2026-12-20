@@ -25,6 +25,11 @@ if [[ ! "$PAGE_LIMIT" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
+if [[ "$NETWORK" == "mainnet" || "$NETWORK" == "public" ]]; then
+  echo "ERROR: dr_test.sh refuses NETWORK=${NETWORK}; use testnet or futurenet." >&2
+  exit 2
+fi
+
 export_file="$(mktemp "${TMPDIR:-/tmp}/trustbridge-registry-export.XXXXXX.json")"
 trap 'rm -f "$export_file"' EXIT
 
@@ -41,5 +46,7 @@ fi
 CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" SOURCE="$SOURCE" \
   ADMIN_SOURCE="$ADMIN_SOURCE" PAGE_LIMIT="$PAGE_LIMIT" STELLAR="$STELLAR" \
   "$ROOT/scripts/validate_registry.sh" "$export_file"
+
+echo "PASS: dr_test.sh export/validate round-trip succeeded (${NETWORK}, page size ${PAGE_LIMIT})." >&2
 
 echo "PASS: disaster-recovery export/validate round-trip completed without writes." >&2
