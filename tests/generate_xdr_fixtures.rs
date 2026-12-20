@@ -484,6 +484,51 @@ fn generate_xdr_fixtures() {
         );
     }
 
+    // Issue #1066: registration lifecycle event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{EventDomain, RegisteredEvent, RemovedEvent, RenamedEvent};
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        RegisteredEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_030,
+            sponsor: Some(second.clone()),
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        RemovedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_031,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        RenamedEvent {
+            old_username: s(&env, "octocat"),
+            new_username: s(&env, "octocat-renamed"),
+            stellar_address: user.clone(),
+            verification_cleared: true,
+            timestamp: 1_700_000_032,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("registered_event", "registered", 1_700_000_030u64),
+        ("removed_event", "removed", 1_700_000_031),
+        ("renamed_event", "renamed", 1_700_000_032),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
     println!();
     println!(
         "Paste each block above into the corresponding file under ts-differential-tests/fixtures/"

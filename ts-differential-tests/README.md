@@ -71,6 +71,18 @@ that `#[topic]` fields such as `github_username` and `admin` are absent from
 the data map). Regenerate them with `make xdr-fixtures` and verify with
 `make diff-test`.
 
+## Registration lifecycle XDR fixture coverage (Issue #1066)
+
+Three additional event fixtures under `fixtures/` cover the registration
+lifecycle: `registered_event`, `removed_event`, and `renamed_event`. They use
+the same `.xdr` + `.meta.json` envelope as the Issue #599 fixtures, with
+realistic non-default field values (a sponsor address on `registered_event`,
+`verification_cleared: true` on `renamed_event`). `fixtures.test.js` asserts
+the decoded field types for each payload, including that `#[topic]` fields
+(`github_username`, `old_username`, `new_username`) are absent from the data
+map. Regenerate them with `make xdr-fixtures` and verify with
+`make diff-test`.
+
 ## Pull-request fixture pairing gate (Issue #988)
 
 Changes to Rust-side differential fixtures must be accompanied by the matching

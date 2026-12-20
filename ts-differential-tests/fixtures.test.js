@@ -66,6 +66,10 @@ const eventFixtureNames = [
   'verification_revoked_event',
   'verification_configured_event',
   'bot_status_changed_event',
+  // Issue #1066: registration lifecycle events.
+  'registered_event',
+  'removed_event',
+  'renamed_event',
 ];
 
 function decodeEventData(base64) {
@@ -133,6 +137,20 @@ for (const name of eventFixtureNames) {
       assert.equal(fields.is_bot, 'scvBool');
       assert.equal(fields.actor, 'scvAddress');
       assert.equal(fields.domain, 'scvMap');
+    } else if (name === 'registered_event') {
+      assert.equal(fields.github_username, undefined); // #[topic] field
+      assert.equal(fields.stellar_address, 'scvAddress');
+      assert.equal(fields.sponsor, 'scvAddress');
+      assert.equal(fields.domain, 'scvMap');
+    } else if (name === 'removed_event') {
+      assert.equal(fields.github_username, undefined); // #[topic] field
+      assert.equal(fields.stellar_address, 'scvAddress');
+      assert.equal(fields.domain, 'scvMap');
+    } else if (name === 'renamed_event') {
+      assert.equal(fields.old_username, undefined); // #[topic] field
+      assert.equal(fields.new_username, undefined); // #[topic] field
+      assert.equal(fields.stellar_address, 'scvAddress');
+      assert.equal(fields.verification_cleared, 'scvBool');
     } else {
       assert.equal(fields.proposal_id, undefined); // #[topic] field
       if (name === 'upgrade_approved_event' || name === 'upgrade_proposal_executed_event') {
