@@ -60,6 +60,11 @@ fn corrupt_counters(env: &Env, contract_id: &Address, count: u32, verified: u32)
 
 /// Sets a pending re-verify flag exactly as `set_pending_reverify` does,
 /// without going through a public entry point that would clear it.
+///
+/// The key is `(PENDING_REVERIFY_KEY, canon(username))` — the username is
+/// ASCII-lowercased by `canon` before it is used as the second key component,
+/// so the fixture must fold it too or the flag lands under a key the contract
+/// never reads (Issue #1033).
 fn set_pending_reverify_flag(env: &Env, contract_id: &Address, username: &str) {
     env.as_contract(contract_id, || {
         env.storage()

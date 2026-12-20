@@ -2484,7 +2484,13 @@ pub fn compact_chunked_index(env: &Env) -> u32 {
     for username in index.iter() {
         current.push_back(username);
         if current.len() >= CHUNK_SIZE {
-            set_chunk(env, chunk_idx, &current);
+            // Skip the persistent write when the page already holds exactly
+            // these usernames: a compaction over an already-dense index (the
+            // common case after a re-register) must not re-pay the storage
+            // write cost for every chunk (Issue #1034).
+            if chunk_idx >= previous_chunks || get_chunk(env, chunk_idx) != current {
+                set_chunk(env, chunk_idx, &current);
+            }
             chunk_idx += 1;
             current = Vec::new(env);
         }
@@ -2492,7 +2498,9 @@ pub fn compact_chunked_index(env: &Env) -> u32 {
 
     // A partial tail still needs a page of its own.
     if !current.is_empty() {
-        set_chunk(env, chunk_idx, &current);
+        if chunk_idx >= previous_chunks || get_chunk(env, chunk_idx) != current {
+            set_chunk(env, chunk_idx, &current);
+        }
         chunk_idx += 1;
     }
 
