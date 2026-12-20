@@ -24,6 +24,8 @@ CURSOR_SOAK_ITERATIONS ?= 512
 REGISTER_VERIFY_SOAK_ITERATIONS ?= 100
 BENCH_OUT   ?= bench-results.txt
 NORM_BENCH_OUT ?= bench-username-normalization.txt
+MAX_USERNAME_BENCH_OUT ?= bench-max-username-register.txt
+SIMULATE_PAUSE_FLAGS ?=
 REGISTER_BUDGET_CPU_MAX ?= 25000000
 REGISTER_BUDGET_MEM_MAX ?= 300000
 BINDINGS_DIR ?= bindings/typescript
@@ -41,7 +43,8 @@ FUTURENET_IDENTITY ?= $(SOURCE)
 FUTURENET_DRY_RUN ?= false
 
 .PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify \
-	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
+	bench-register-budget bench-max-username simulate-pause-flow testnet-checklist check-make-targets \
+	fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
 	test-trustbridge-client test-simulate-pause test-simulate-register test-event-indexer \
@@ -166,6 +169,25 @@ bench-export: ## Write export CPU benchmark results to $(BENCH_OUT)
 bench-username: ## Write username case-normalization benchmark results to $(NORM_BENCH_OUT)
 	cargo test test_bench_username_case_normalization -- --nocapture --test-threads=1 | tee $(NORM_BENCH_OUT)
 	@echo "Benchmark results written to $(NORM_BENCH_OUT)"
+
+bench-max-username: ## Write max-length username register benchmark results to $(MAX_USERNAME_BENCH_OUT)
+	cargo test test_bench_max_length_username_register -- --nocapture --test-threads=1 | tee $(MAX_USERNAME_BENCH_OUT)
+	@echo "Benchmark results written to $(MAX_USERNAME_BENCH_OUT)"
+
+simulate-pause-flow: ## Simulate pause/unpause flow against CONTRACT_ID (NETWORK, SOURCE)
+	CONTRACT_ID=$(CONTRACT_ID) NETWORK=$(NETWORK) SOURCE=$(SOURCE) STELLAR=$(STELLAR) \
+		./scripts/simulate_pause.sh $(CONTRACT_ID) $(NETWORK) $(SOURCE) $(SIMULATE_PAUSE_FLAGS)
+
+testnet-checklist: ## Run the testnet smoke checklist (see docs/TESTNET_CHECKLIST.md)
+	@echo "Testnet checklist: docs/TESTNET_CHECKLIST.md"
+	@echo "Run the numbered steps in order; this target verifies the local prerequisites."
+	@test -n "$(CONTRACT_ID)" || { echo "ERROR: CONTRACT_ID is required (set CONTRACT_ID=...)." >&2; exit 2; }
+	@test "$(NETWORK)" = "testnet" || { echo "ERROR: NETWORK must be testnet for the testnet checklist (got '$(NETWORK)')." >&2; exit 2; }
+	@test -n "$(SOURCE)" || { echo "ERROR: SOURCE is required (set SOURCE=...)." >&2; exit 2; }
+	@echo "OK: testnet checklist prerequisites satisfied (CONTRACT_ID=$(CONTRACT_ID), NETWORK=$(NETWORK), SOURCE=$(SOURCE))."
+
+check-make-targets: ## Fail when docs reference a make target that does not exist
+	bash scripts/check_make_targets.sh
 
 bench-double-verify: ## Report CPU/memory cost of double-verify rejection vs successful verify
 	cargo test test_bench_double_verify_rejection -- --nocapture --test-threads=1
