@@ -100,6 +100,34 @@ class PayoutAllowlistTests(unittest.TestCase):
         self.assertEqual(rows[0]["payout_address"], "'+cmd|' /C calc'!A0")
         self.assertEqual(rows[0]["stellar_address"], VALID_B)
 
+    def test_safe_csv_cell_returns_non_formula_values_unchanged(self):
+        self.assertEqual(payout_allowlist.safe_csv_cell("alice"), "alice")
+        self.assertEqual(payout_allowlist.safe_csv_cell(VALID_A), VALID_A)
+        self.assertEqual(payout_allowlist.safe_csv_cell(123), 123)
+        self.assertEqual(payout_allowlist.safe_csv_cell("=SUM(A1)"), "'=SUM(A1)")
+
+    def test_full_payout_row_round_trips_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "allowlist.csv"
+            fake_client = SimpleNamespace(
+                iter_public_records=lambda _limit: iter([record("alice", payout=VALID_A)])
+            )
+            argv = [
+                "payout_allowlist.py",
+                "--contract", "C" + "A" * 55,
+                "--source", "offline-test",
+                "--output", str(output),
+            ]
+            with patch.object(sys, "argv", argv), patch.object(
+                payout_allowlist, "TrustBridgeClient", return_value=fake_client
+            ):
+                self.assertEqual(payout_allowlist.main(), 0)
+            expected = (
+                "github_username,payout_address,stellar_address,verified,registered_at\r\n"
+                f"alice,{VALID_A},{VALID_B},true,123\r\n"
+            )
+            self.assertEqual(output.read_bytes(), expected.encode("utf-8"))
+
     def test_bot_and_invalid_address_filters_remain_opt_in(self):
         rows = self.run_export(
             [
