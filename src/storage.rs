@@ -22,6 +22,12 @@ fn canon(env: &Env, username: &String) -> String {
 
 pub const VER_CFG_KEY: Symbol = symbol_short!("vrfy_cfg");
 
+/// Canonical error text for a malformed row in the footprint budget table in
+/// `docs/STORAGE_FOOTPRINT.md` (Issue #1038). Shared by the parser in
+/// `storage_footprint_budget_tests` and `tests/storage_footprint.rs` so the
+/// two cannot drift apart.
+pub const FOOTPRINT_MALFORMED_ROW_ERROR: &str = "malformed budget row";
+
 // ── Storage keys ────────────────────────────────────────────────────────────
 
 pub const REG_KEY: Symbol = symbol_short!("reg");
@@ -3430,7 +3436,7 @@ mod storage_footprint_budget_tests {
             }
             let cells: StdVec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
             if cells.len() < 2 {
-                return Err(format!("malformed budget row: {line}"));
+                return Err(format!("{FOOTPRINT_MALFORMED_ROW_ERROR}: {line}"));
             }
             let key = cells[0].trim_matches('`').to_string();
             let max = cells[1]
@@ -3557,7 +3563,7 @@ mod storage_footprint_budget_tests {
         let bad_row = format!("{BEGIN}\n| `reg` |\n{END}");
         assert!(parse_budgets(&bad_row)
             .unwrap_err()
-            .contains("malformed budget row"));
+            .contains(FOOTPRINT_MALFORMED_ROW_ERROR));
         let inverted = format!("{END}\n{BEGIN}");
         assert_eq!(
             parse_budgets(&inverted).unwrap_err(),
