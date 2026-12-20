@@ -988,7 +988,24 @@ fn mixed_reverify_registry(env: &Env, admin: &Address, contract_id: &Address) ->
         TrustBridgeContract::verify(env.clone(), admin.clone(), names.get(1).unwrap()).unwrap();
         TrustBridgeContract::set_batch_remove_threshold(env.clone(), 3).unwrap();
     });
+    // The fixture above runs under `mock_all_auths`; drop the blanket mock so
+    // the mixed-reverify tests can sign proposer and executor separately.
+    env.set_auths(&[]);
     names
+}
+
+/// Signs exactly one invocation of `fn_name` with `args` for `signer`.
+fn sign_one(env: &Env, contract_id: &Address, signer: &Address, fn_name: &str, args: soroban_sdk::Val) {
+    let invoke = MockAuthInvoke {
+        contract: contract_id,
+        fn_name,
+        args,
+        sub_invokes: &[],
+    };
+    env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &invoke,
+    }]);
 }
 
 fn assert_mixed_registry(env: &Env, names: &Vec<String>) {
@@ -1011,6 +1028,13 @@ fn test_mixed_reverify_requires_dual_control() {
     let batch = vec_from(&env, names.clone(), 0, 4);
     env.as_contract(&contract_id, || {
         assert_mixed_registry(&env, &names);
+        sign_one(
+            &env,
+            &contract_id,
+            &admin,
+            "batch_remove",
+            (admin.clone(), batch.clone()).into_val(&env),
+        );
         assert_eq!(
             TrustBridgeContract::batch_remove(env.clone(), admin.clone(), batch.clone()),
             Err(ContractError::DualControlRequired)
@@ -1018,9 +1042,25 @@ fn test_mixed_reverify_requires_dual_control() {
         assert_mixed_registry(&env, &names);
         assert!(TrustBridgeContract::get_pending_batch_remove(env.clone()).is_none());
 
+        sign_one(
+            &env,
+            &contract_id,
+            &admin,
+            "propose_batch_remove",
+            (admin.clone(), batch.clone()).into_val(&env),
+        );
         TrustBridgeContract::propose_batch_remove(env.clone(), admin.clone(), batch.clone())
             .unwrap();
         assert_mixed_registry(&env, &names);
+        // A single admin cannot both propose and execute: the proposer's own
+        // signature is not enough for the execute step.
+        sign_one(
+            &env,
+            &contract_id,
+            &admin,
+            "execute_batch_remove",
+            (admin.clone(),).into_val(&env),
+        );
         assert_eq!(
             TrustBridgeContract::execute_batch_remove(env.clone(), admin.clone()),
             Err(ContractError::NotAuthorized)
@@ -1030,6 +1070,14 @@ fn test_mixed_reverify_requires_dual_control() {
         assert_eq!(pending.usernames, batch);
         assert_eq!(pending.proposed_by, admin);
 
+        // The second key signs the execute step on its own.
+        sign_one(
+            &env,
+            &contract_id,
+            &second,
+            "execute_batch_remove",
+            (second.clone(),).into_val(&env),
+        );
         let summary =
             TrustBridgeContract::execute_batch_remove(env.clone(), second.clone()).unwrap();
         assert_eq!(summary, BatchSummary::new(4, 4));
@@ -1045,16 +1093,36 @@ fn test_mixed_reverify_requires_dual_control() {
         assert_eq!(flags.len(), 1);
         assert_eq!(flags.get(0), Some(survivor.clone()));
 
+        let fresh_owner = Address::generate(&env);
+        sign_one(
+            &env,
+            &contract_id,
+            &fresh_owner,
+            "register",
+            (
+                names.get(0).unwrap(),
+                fresh_owner.clone(),
+                Vec::<Address>::new(&env),
+            )
+                .into_val(&env),
+        );
         TrustBridgeContract::register(
             env.clone(),
             names.get(0).unwrap(),
-            Address::generate(&env),
+            fresh_owner,
             Vec::new(&env),
         )
         .unwrap();
         let flags = TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100).unwrap();
         assert_eq!(flags.len(), 1);
         assert_eq!(flags.get(0), Some(survivor));
+        sign_one(
+            &env,
+            &contract_id,
+            &second,
+            "execute_batch_remove",
+            (second.clone(),).into_val(&env),
+        );
         assert_eq!(
             TrustBridgeContract::execute_batch_remove(env.clone(), second.clone()),
             Err(ContractError::NoPendingBatchRemove)
