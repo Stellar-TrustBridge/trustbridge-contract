@@ -156,13 +156,19 @@ fn test_zero_address_verification_actors_rejected_before_registry_writes() {
     let owner = Address::generate(&env);
     let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
     env.mock_all_auths();
+    // Each call gets its own frame: two `require_auth`s for the same address
+    // in one frame trip `Auth(ExistingValue)` under SDK 26 recording auth.
     env.as_contract(&contract_id, || {
         TrustBridgeContract::register(env.clone(), s(&env, "octocat"), owner, Vec::new(&env))
             .unwrap();
+    });
+    env.as_contract(&contract_id, || {
         assert_eq!(
             TrustBridgeContract::verify(env.clone(), zero_addr.clone(), s(&env, "octocat")),
             Err(ContractError::ZeroAddress)
         );
+    });
+    env.as_contract(&contract_id, || {
         assert_eq!(
             TrustBridgeContract::batch_verify(
                 env.clone(),
@@ -171,6 +177,8 @@ fn test_zero_address_verification_actors_rejected_before_registry_writes() {
             ),
             Err(ContractError::ZeroAddress)
         );
+    });
+    env.as_contract(&contract_id, || {
         assert!(
             !TrustBridgeContract::get_address(env.clone(), s(&env, "octocat"))
                 .unwrap()
@@ -185,14 +193,23 @@ fn test_zero_address_revoke_actor_rejected_without_clearing_verification() {
     let owner = Address::generate(&env);
     let zero_addr = Address::from_string(&s(&env, ZERO_ADDRESS_STRKEY));
     env.mock_all_auths();
+    // Separate frames: `register`, `verify` and `revoke_verification` each
+    // `require_auth` the same admin address, and two auths in one frame trip
+    // `Auth(ExistingValue)` under SDK 26 recording auth.
     env.as_contract(&contract_id, || {
         TrustBridgeContract::register(env.clone(), s(&env, "octocat"), owner, Vec::new(&env))
             .unwrap();
+    });
+    env.as_contract(&contract_id, || {
         TrustBridgeContract::verify(env.clone(), admin, s(&env, "octocat")).unwrap();
+    });
+    env.as_contract(&contract_id, || {
         assert_eq!(
             TrustBridgeContract::revoke_verification(env.clone(), zero_addr, s(&env, "octocat"), 1),
             Err(ContractError::ZeroAddress)
         );
+    });
+    env.as_contract(&contract_id, || {
         assert!(
             TrustBridgeContract::get_address(env.clone(), s(&env, "octocat"))
                 .unwrap()
@@ -495,6 +512,8 @@ fn test_valid_address_attestation_required_setter_succeeds_with_mock_all_auths()
 
     env.mock_all_auths();
 
+    // Separate frames: each setter `require_auth`s the same admin address, and
+    // two auths in one frame trip `Auth(ExistingValue)` under SDK 26.
     env.as_contract(&contract_id, || {
         assert!(TrustBridgeContract::set_attestation_required(
             env.clone(),
@@ -502,14 +521,19 @@ fn test_valid_address_attestation_required_setter_succeeds_with_mock_all_auths()
             true
         )
         .is_ok());
+    });
+    env.as_contract(&contract_id, || {
         assert!(TrustBridgeContract::get_attestation_required(env.clone()));
-
+    });
+    env.as_contract(&contract_id, || {
         assert!(TrustBridgeContract::set_attestation_required(
             env.clone(),
             admin,
             false
         )
         .is_ok());
+    });
+    env.as_contract(&contract_id, || {
         assert!(!TrustBridgeContract::get_attestation_required(env.clone()));
     });
 }

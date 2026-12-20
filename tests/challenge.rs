@@ -181,7 +181,9 @@ fn test_challenge_happy_path_lifecycle() {
 
     // The rejected completion moved nothing.
     env.as_contract(&contract_id, || {
-        assert!(TrustBridgeContract::get_address(env.clone(), username(&env, "octocat")).is_some());
+        let record = TrustBridgeContract::get_address(env.clone(), username(&env, "octocat"))
+            .expect("record must survive the rejected completion");
+        assert_eq!(record.stellar_address, user);
         assert_eq!(TrustBridgeContract::get_stats(env.clone()).total, 1);
     });
 
@@ -200,7 +202,9 @@ fn test_challenge_happy_path_lifecycle() {
     });
 
     env.as_contract(&contract_id, || {
-        assert!(TrustBridgeContract::get_address(env.clone(), username(&env, "octocat")).is_none());
+        assert!(
+            TrustBridgeContract::get_address(env.clone(), username(&env, "octocat")).is_none()
+        );
         assert!(
             TrustBridgeContract::get_challenge(env.clone(), username(&env, "octocat")).is_none()
         );
@@ -251,9 +255,9 @@ fn test_challenge_expiry_exact_timestamp_boundary() {
             ),
             Err(ContractError::ChallengeNotResolvable)
         );
-        assert!(
-            TrustBridgeContract::get_address(env.clone(), username(&env, "boundary")).is_some()
-        );
+        let record = TrustBridgeContract::get_address(env.clone(), username(&env, "boundary"))
+            .expect("record must survive the rejected completion");
+        assert_eq!(record.stellar_address, user);
     });
 
     env.ledger().set_timestamp(resolve_after);

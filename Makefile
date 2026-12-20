@@ -44,13 +44,13 @@ FUTURENET_DRY_RUN ?= false
 	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
-	test-trustbridge-client test-simulate-pause test-event-indexer \
+	test-trustbridge-client test-simulate-pause test-bulk-verify test-validate-registry test-event-indexer \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
 	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry payout-allowlist dr-test \
-	test-futurenet-smoke assert-build invoke-verify invoke-revoke-verification \
+	test-futurenet-smoke test-deploy assert-build invoke-verify invoke-revoke-verification \
 	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
@@ -73,7 +73,7 @@ build-legacy: install-target ## Build with cargo directly (wasm32-unknown-unknow
 test: ## Run unit tests
 	cargo test
 
-test-homoglyph: ## Run the homoglyph_corpus security regression suite (CI blocking step)
+test-homoglyph: ## Run the homoglyph_corpus security regression suite (local-only; not run in CI)
 	cargo test --test homoglyph_corpus
 
 test-rehearsal: build ## Run protocol-upgrade rehearsal (requires pre-built WASM)
@@ -143,6 +143,12 @@ test-trustbridge-client: ## Test the Python operator client's Stellar CLI succes
 
 test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI
 	bash scripts/test_simulate_pause.sh
+
+test-bulk-verify: ## Test bulk_verify.sh batching, duplicates, failures, and fallback with a stub Stellar CLI
+	bash scripts/test_bulk_verify.sh
+
+test-validate-registry: ## Test validate_registry.sh mismatch reporting and exit codes with a stub Stellar CLI
+	bash scripts/test_validate_registry.sh
 
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 
@@ -316,7 +322,7 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-validate-registry test-deploy ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
@@ -377,7 +383,7 @@ deploy-testnet: build ## Deploy to Stellar Testnet
 deploy-mainnet: build ## Deploy to Stellar Mainnet (requires explicit ADMIN and CONFIRM_MAINNET=yes)
 	@if [ -z "$(ADMIN)" ]; then echo "Set ADMIN to the G-address of the contract admin."; exit 1; fi
 	@if [ "$(CONFIRM_MAINNET)" != "yes" ]; then echo "ERROR: CONFIRM_MAINNET=yes is required for mainnet deployment to prevent accidental mainnet deploys."; exit 1; fi
-	NETWORK=mainnet ADMIN=$(ADMIN) ./scripts/deploy.sh
+	NETWORK=mainnet ADMIN=$(ADMIN) CONFIRM_MAINNET=$(CONFIRM_MAINNET) WASM_HASH_STRICT=$(WASM_HASH_STRICT) ./scripts/deploy.sh
 
 require-contract-id:
 	@if [ -z "$(CONTRACT_ID)" ]; then \
@@ -678,6 +684,9 @@ test-demo-e2e: ## Offline happy/failure tests for scripts/demo_e2e.sh
 
 test-futurenet-smoke: ## Offline smoke-script test (dry-run, happy path, and failure paths)
 	./scripts/test_futurenet_smoke.sh
+
+test-deploy: ## Offline tests for deploy.sh network guards and argument handling
+	bash scripts/test_deploy.sh
 network-params: ## Print RPC, passphrase, and funding parameters for NETWORK (fails on unknown NETWORK)
 	@case "$(NETWORK)" in \
 	  testnet)   echo "NETWORK=testnet";   echo "RPC_URL=https://soroban-testnet.stellar.org"; echo "PASSPHRASE=Test SDF Network ; September 2015"; echo "FRIENDBOT=https://friendbot.stellar.org" ;; \

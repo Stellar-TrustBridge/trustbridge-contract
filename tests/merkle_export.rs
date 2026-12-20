@@ -601,7 +601,7 @@ fn test_merkle_known_answer_vectors_and_python_export_script_parity() {
             .output()
         {
             Ok(output) if output.status.success() => {
-                let stdout = String::from_utf8_lossy(&output.stdout);
+                let stdout = std::str::from_utf8(&output.stdout).expect("stdout is valid UTF-8");
                 assert_eq!(
                     stdout.trim(),
                     "Verified 6 page(s), 18 record(s): Merkle roots match"
@@ -612,8 +612,12 @@ fn test_merkle_known_answer_vectors_and_python_export_script_parity() {
             Ok(output) => errors.push(format!(
                 "{interpreter}: exit {:?}, stdout: {}, stderr: {}",
                 output.status.code(),
-                String::from_utf8_lossy(&output.stdout).trim(),
-                String::from_utf8_lossy(&output.stderr).trim()
+                std::str::from_utf8(&output.stdout)
+                    .unwrap_or("<non-utf8 stdout>")
+                    .trim(),
+                std::str::from_utf8(&output.stderr)
+                    .unwrap_or("<non-utf8 stderr>")
+                    .trim()
             )),
             Err(error) => errors.push(format!("{interpreter}: {error}")),
         }

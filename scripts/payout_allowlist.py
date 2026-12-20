@@ -56,6 +56,7 @@ def safe_csv_cell(value: object) -> object:
     """
     if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
         return "'" + value
+    return value
 
 
 def main() -> int:
