@@ -78,7 +78,7 @@ pub use storage::{
     HealthSnapshot, PauseReason, PendingBatchRemove, PendingRoleGrant, PendingRotation,
     RecordProof, RepairReport, Role, RoleHolder, Stats, VerificationConfig, VerifierAllowEntry,
     WasmAttestation, WasmProvenance, LAST_UPG_KEY, MAX_AUDIT_LOG_ENTRIES, MAX_FALLBACK_ADDRESSES,
-    MAX_VERIFIERS, AdminTransferProposal,
+    MAX_RESERVED, MAX_VERIFIERS, AdminTransferProposal,
 };
 pub use version::Version;
 
@@ -3228,8 +3228,9 @@ impl TrustBridgeContract {
     /// and do not need the [`ContributorRecord`] fields.
     ///
     /// **Complexity: O(1).** A direct persistent-key `has` on
-    /// `(REG_KEY, github_username)` — no index scan, no deserialization, no TTL
-    /// bump (Issue #291).
+    /// `(REG_KEY, canon(github_username))` — no index scan, no deserialization,
+    /// no TTL bump (Issue #291). The username is canonicalized exactly as in
+    /// [`Self::get_address`], so case variants agree (Issue #1026).
     #[must_use]
     pub fn has_record(env: Env, github_username: String) -> bool {
         has_record(&env, &github_username)

@@ -14,6 +14,14 @@ Related docs: [ABI](ABI.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SEC
 - A GitHub username maps to at most one Stellar address at a time.
 - Registration changes should keep the total count in sync with stored records.
 - Removal should clear lookup state and update export indexes consistently.
+- Every username-keyed persistent read or existence check folds the username
+  through `canon` (ASCII lowercase) before building its key, so `Alice`,
+  `ALICE` and `alice` answer identically. This covers `get_record`,
+  `set_record`, `remove_record`, `extend_record_ttl`, `has_record`,
+  `build_record_proof` (which reads through `get_record`) and the
+  `VERIFIED_AT_KEY` helpers (`get_verified_at` / `set_verified_at` /
+  `clear_verified_at`) — Issue #1026. A new `REG_KEY` reader that skips `canon`
+  reintroduces the case-variant gap.
 
 ## Reserved names and action cooldown
 

@@ -13,8 +13,8 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Events as _},
-    Address, Env, Symbol, TryFromVal,
+    testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke},
+    Address, Env, IntoVal, Symbol, TryFromVal, Val,
 };
 
 use trustbridge_contract::{ContractError, TrustBridgeContract};
@@ -27,6 +27,28 @@ fn setup() -> (Env, Address, Address) {
         TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
     });
     (env, admin, contract_id)
+}
+
+/// Scopes mock auth to exactly one invocation of `fn_name` on `contract_id`
+/// signed by `signer`, so no auth leaks into subsequent calls.
+fn mock_auth_for(
+    env: &Env,
+    signer: &Address,
+    contract_id: &Address,
+    fn_name: &str,
+    args: std::vec::Vec<Val>,
+) {
+    let invoke = MockAuthInvoke {
+        contract: contract_id,
+        fn_name,
+        args,
+        sub_invokes: &[],
+    };
+    let auth = MockAuth {
+        address: signer,
+        invoke: &invoke,
+    };
+    env.mock_auths(&[auth]);
 }
 
 fn has_event(env: &Env, contract_id: &Address, symbol: Symbol) -> bool {
@@ -47,18 +69,29 @@ fn test_admin_can_remove_guardian() {
     let (env, admin, contract_id) = setup();
     let guardian = Address::generate(&env);
 
-    env.mock_all_auths();
+    mock_auth_for(
+        &env,
+        &admin,
+        &contract_id,
+        "set_guardian",
+        (guardian.clone(),).into_val(&env),
+    );
     env.as_contract(&contract_id, || {
         TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
-        assert_eq!(
-            TrustBridgeContract::get_guardian(env.clone()),
-            Some(guardian)
-        );
-
-        TrustBridgeContract::remove_guardian(env.clone()).unwrap();
-        assert_eq!(TrustBridgeContract::get_guardian(env.clone()), None);
     });
-    let _ = admin;
+    assert_eq!(
+        env.as_contract(&contract_id, || TrustBridgeContract::get_guardian(env.clone())),
+        Some(guardian)
+    );
+
+    mock_auth_for(&env, &admin, &contract_id, "remove_guardian", ().into_val(&env));
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::remove_guardian(env.clone()).unwrap();
+    });
+    assert_eq!(
+        env.as_contract(&contract_id, || TrustBridgeContract::get_guardian(env.clone())),
+        None
+    );
 }
 
 /// Removing the guardian when none is set is a no-op success, not an error —
@@ -66,14 +99,20 @@ fn test_admin_can_remove_guardian() {
 /// that may already be absent.
 #[test]
 fn test_remove_guardian_when_none_set_succeeds() {
-    let (env, _admin, contract_id) = setup();
+    let (env, admin, contract_id) = setup();
 
-    env.mock_all_auths();
+    assert_eq!(
+        env.as_contract(&contract_id, || TrustBridgeContract::get_guardian(env.clone())),
+        None
+    );
+    mock_auth_for(&env, &admin, &contract_id, "remove_guardian", ().into_val(&env));
     env.as_contract(&contract_id, || {
-        assert_eq!(TrustBridgeContract::get_guardian(env.clone()), None);
         TrustBridgeContract::remove_guardian(env.clone()).unwrap();
-        assert_eq!(TrustBridgeContract::get_guardian(env.clone()), None);
     });
+    assert_eq!(
+        env.as_contract(&contract_id, || TrustBridgeContract::get_guardian(env.clone())),
+        None
+    );
 }
 
 /// `remove_guardian` requires auth from the contract admin specifically —
@@ -82,20 +121,31 @@ fn test_remove_guardian_when_none_set_succeeds() {
 /// `docs/ADMIN_RUNBOOK.md`.
 #[test]
 fn test_remove_guardian_requires_admin_auth() {
-    let (env, _admin, contract_id) = setup();
+    let (env, admin, contract_id) = setup();
     let guardian = Address::generate(&env);
 
-    env.mock_all_auths();
+    mock_auth_for(
+        &env,
+        &admin,
+        &contract_id,
+        "set_guardian",
+        (guardian.clone(),).into_val(&env),
+    );
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::set_guardian(env.clone(), guardian).unwrap();
+        TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
     });
 
-    // Without mocking auth, the admin's require_auth() is not satisfied in
-    // this harness, so the call should fail rather than silently succeed.
+    // Clear any recorded auths so the admin's `require_auth()` is genuinely
+    // unsatisfied: the call must fail rather than silently succeed.
+    env.set_auths(&[]);
     env.as_contract(&contract_id, || {
         let result = TrustBridgeContract::remove_guardian(env.clone());
         assert!(result.is_err());
     });
+    assert_eq!(
+        env.as_contract(&contract_id, || TrustBridgeContract::get_guardian(env.clone())),
+        Some(guardian)
+    );
 }
 
 /// Calling `remove_guardian` before `initialize` fails closed.
@@ -104,7 +154,6 @@ fn test_remove_guardian_before_initialize_fails() {
     let env = Env::default();
     let contract_id = env.register(TrustBridgeContract, ());
 
-    env.mock_all_auths();
     env.as_contract(&contract_id, || {
         let result = TrustBridgeContract::remove_guardian(env.clone());
         assert_eq!(result, Err(ContractError::NotInitialized));
@@ -116,15 +165,21 @@ fn test_remove_guardian_before_initialize_fails() {
 /// (`"guardian_changed_event"`).
 #[test]
 fn test_remove_guardian_emits_guardian_changed_event() {
-    let (env, _admin, contract_id) = setup();
+    let (env, admin, contract_id) = setup();
     let guardian = Address::generate(&env);
 
-    env.mock_all_auths();
+    mock_auth_for(
+        &env,
+        &admin,
+        &contract_id,
+        "set_guardian",
+        (guardian.clone(),).into_val(&env),
+    );
     env.as_contract(&contract_id, || {
-        TrustBridgeContract::set_guardian(env.clone(), guardian).unwrap();
+        TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
     });
 
-    env.mock_all_auths();
+    mock_auth_for(&env, &admin, &contract_id, "remove_guardian", ().into_val(&env));
     env.as_contract(&contract_id, || {
         TrustBridgeContract::remove_guardian(env.clone()).unwrap();
     });
@@ -141,15 +196,36 @@ fn test_remove_guardian_emits_guardian_changed_event() {
 /// operational reason guardian rotation matters during an incident.
 #[test]
 fn test_removed_guardian_cannot_emergency_pause() {
-    let (env, _admin, contract_id) = setup();
+    let (env, admin, contract_id) = setup();
     let guardian = Address::generate(&env);
 
-    env.mock_all_auths();
+    mock_auth_for(
+        &env,
+        &admin,
+        &contract_id,
+        "set_guardian",
+        (guardian.clone(),).into_val(&env),
+    );
     env.as_contract(&contract_id, || {
         TrustBridgeContract::set_guardian(env.clone(), guardian.clone()).unwrap();
-        TrustBridgeContract::remove_guardian(env.clone()).unwrap();
+    });
 
+    mock_auth_for(&env, &admin, &contract_id, "remove_guardian", ().into_val(&env));
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::remove_guardian(env.clone()).unwrap();
+    });
+
+    // The removed guardian signs its own `emergency_pause` call, so the
+    // failure is the authorization check, not a missing signature.
+    mock_auth_for(
+        &env,
+        &guardian,
+        &contract_id,
+        "emergency_pause",
+        (guardian.clone(),).into_val(&env),
+    );
+    env.as_contract(&contract_id, || {
         let result = TrustBridgeContract::emergency_pause(env.clone(), guardian.clone());
-        assert!(result.is_err());
+        assert_eq!(result, Err(ContractError::NotAuthorized));
     });
 }

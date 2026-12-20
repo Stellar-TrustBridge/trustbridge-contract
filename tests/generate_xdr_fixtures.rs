@@ -19,6 +19,9 @@
 //! | `batch_remove_proposed_event`    | `BatchRemoveProposedEvent` XDR decode|
 //! | `batch_remove_executed_event`    | `BatchRemoveExecutedEvent` XDR decode|
 //! | `batch_remove_cancelled_event`   | `BatchRemoveCancelledEvent` XDR decode|
+//! | `admin_transfer_proposed_event`  | `AdminTransferProposedEvent` XDR decode|
+//! | `admin_transfer_cancelled_event` | `AdminTransferCancelledEvent` XDR decode|
+//! | `admin_transfer_executed_event`  | `AdminTransferExecutedEvent` XDR decode|
 //!
 //! Each fixture is a base64-encoded XDR `ScVal` (the value half of a contract
 //! event or return value) paired with a `.meta` JSON sidecar that records the
@@ -309,7 +312,35 @@ fn generate_xdr_fixtures() {
         .publish(&env);
     });
 
+    // Issue #1065: admin transfer lifecycle event payload fixtures.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            AdminTransferCancelledEvent, AdminTransferExecutedEvent, AdminTransferProposedEvent,
+        };
+        AdminTransferProposedEvent {
+            new_admin: second.clone(),
+            proposed_by: admin.clone(),
+            executable_at: 1_700_000_200,
+            timestamp: 1_700_000_010,
+        }
+        .publish(&env);
+        AdminTransferCancelledEvent {
+            cancelled_by: admin.clone(),
+            timestamp: 1_700_000_011,
+        }
+        .publish(&env);
+        AdminTransferExecutedEvent {
+            new_admin: second.clone(),
+            previous_admin: admin.clone(),
+            timestamp: 1_700_000_012,
+        }
+        .publish(&env);
+    });
+
     for (name, kind, timestamp) in [
+        ("admin_transfer_proposed_event", "admin_transfer_proposed", 1_700_000_010u64),
+        ("admin_transfer_cancelled_event", "admin_transfer_cancelled", 1_700_000_011),
+        ("admin_transfer_executed_event", "admin_transfer_executed", 1_700_000_012),
         ("upgraded_event", "upgraded", 1_700_000_000u64),
         ("role_granted_event", "role_granted", 1_700_000_001),
         ("role_revoked_event", "role_revoked", 1_700_000_002),
@@ -325,6 +356,168 @@ fn generate_xdr_fixtures() {
             "upgrade_proposal_cancelled",
             1_700_000_006,
         ),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
+    // Issue #1068: pause, emergency and guardian lifecycle event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            EmergencyClearedEvent, EmergencyPausedEvent, EventDomain, GuardianChangedEvent,
+            PausedEvent, UnpausedEvent,
+        };
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        PausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_010,
+            reason_code: 1,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        UnpausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_011,
+            reason_code: 4,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        EmergencyPausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_012,
+            reason_code: 99,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        EmergencyClearedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_013,
+            domain,
+        }
+        .publish(&env);
+        GuardianChangedEvent {
+            guardian: Some(second.clone()),
+            admin: admin.clone(),
+            timestamp: 1_700_000_014,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("paused_event", "paused", 1_700_000_010u64),
+        ("unpaused_event", "unpaused", 1_700_000_011),
+        ("emergency_paused_event", "emergency_paused", 1_700_000_012),
+        ("emergency_cleared_event", "emergency_cleared", 1_700_000_013),
+        ("guardian_changed_event", "guardian_changed", 1_700_000_014),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
+    // Issue #1067: verification and bot-status event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            BotStatusChangedEvent, EventDomain, VerificationConfiguredEvent,
+            VerificationRevokedEvent, VerifiedEvent,
+        };
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        VerifiedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_020,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        VerificationRevokedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_021,
+            reason_code: 2,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        VerificationConfiguredEvent {
+            admin: admin.clone(),
+            attestation: Symbol::new(&env, "github"),
+            expires_in: 2_592_000,
+            threshold: 2,
+            timestamp: 1_700_000_022,
+        }
+        .publish(&env);
+        BotStatusChangedEvent {
+            github_username: s(&env, "octocat"),
+            is_bot: true,
+            actor: admin.clone(),
+            timestamp: 1_700_000_023,
+            domain,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("verified_event", "verified", 1_700_000_020u64),
+        ("verification_revoked_event", "verification_revoked", 1_700_000_021),
+        ("verification_configured_event", "verification_configured", 1_700_000_022),
+        ("bot_status_changed_event", "bot_status_changed", 1_700_000_023),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
+    // Issue #1066: registration lifecycle event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{EventDomain, RegisteredEvent, RemovedEvent, RenamedEvent};
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        RegisteredEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_030,
+            sponsor: Some(second.clone()),
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        RemovedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_031,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        RenamedEvent {
+            old_username: s(&env, "octocat"),
+            new_username: s(&env, "octocat-renamed"),
+            stellar_address: user.clone(),
+            verification_cleared: true,
+            timestamp: 1_700_000_032,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("registered_event", "registered", 1_700_000_030u64),
+        ("removed_event", "removed", 1_700_000_031),
+        ("renamed_event", "renamed", 1_700_000_032),
     ] {
         let payload = find_event_xdr(&env, &contract_id, name);
         print_fixture(

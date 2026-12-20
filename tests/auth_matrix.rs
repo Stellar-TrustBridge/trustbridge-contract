@@ -333,6 +333,18 @@ fn plan(fx: &Fixture, op: &str, caller: &Address) -> Call {
             vec![env, c.into_val(env), true.into_val(env)],
         ),
         "get_attestation_required" => call("get_attestation_required", vec![env]),
+        "get_attestation" => call("get_attestation", vec![env]),
+        "get_staged" => call("get_staged", vec![env]),
+        "set_audit_config" => call(
+            "set_audit_config",
+            vec![
+                env,
+                c.into_val(env),
+                true.into_val(env),
+                100u32.into_val(env),
+                true.into_val(env),
+            ],
+        ),
         "attest_upgrade" => call(
             "attest_upgrade",
             vec![env, fx.hash(1).into_val(env), 10_000u64.into_val(env)],

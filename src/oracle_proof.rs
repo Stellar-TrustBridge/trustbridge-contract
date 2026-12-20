@@ -581,7 +581,10 @@ mod tests {
         });
         assert_ne!(message_a, message_b);
         let contract_bytes = contract_a.to_string().to_bytes();
-        assert!(bytes_contains(&message_a, &contract_bytes.to_array()));
+        let len = contract_bytes.len() as usize;
+        let mut contract_buf = [0u8; 64];
+        contract_bytes.copy_into_slice(&mut contract_buf[..len]);
+        assert!(bytes_contains(&message_a, &contract_buf[..len]));
     }
 
     #[test]
