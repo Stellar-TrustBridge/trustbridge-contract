@@ -367,6 +367,66 @@ fn generate_xdr_fixtures() {
         );
     }
 
+    // Issue #1068: pause, emergency and guardian lifecycle event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            EmergencyClearedEvent, EmergencyPausedEvent, EventDomain, GuardianChangedEvent,
+            PausedEvent, UnpausedEvent,
+        };
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        PausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_010,
+            reason_code: 1,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        UnpausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_011,
+            reason_code: 4,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        EmergencyPausedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_012,
+            reason_code: 99,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        EmergencyClearedEvent {
+            admin: admin.clone(),
+            timestamp: 1_700_000_013,
+            domain,
+        }
+        .publish(&env);
+        GuardianChangedEvent {
+            guardian: Some(second.clone()),
+            admin: admin.clone(),
+            timestamp: 1_700_000_014,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("paused_event", "paused", 1_700_000_010u64),
+        ("unpaused_event", "unpaused", 1_700_000_011),
+        ("emergency_paused_event", "emergency_paused", 1_700_000_012),
+        ("emergency_cleared_event", "emergency_cleared", 1_700_000_013),
+        ("guardian_changed_event", "guardian_changed", 1_700_000_014),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
     println!();
     println!(
         "Paste each block above into the corresponding file under ts-differential-tests/fixtures/"

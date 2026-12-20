@@ -55,6 +55,12 @@ const eventFixtureNames = [
   'upgrade_approved_event',
   'upgrade_proposal_executed_event',
   'upgrade_proposal_cancelled_event',
+  // Issue #1068: pause, emergency and guardian lifecycle events.
+  'paused_event',
+  'unpaused_event',
+  'emergency_paused_event',
+  'emergency_cleared_event',
+  'guardian_changed_event',
 ];
 
 function decodeEventData(base64) {
@@ -94,6 +100,18 @@ for (const name of eventFixtureNames) {
       assert.equal(fields.address, undefined); // #[topic] field
       assert.equal(fields.admin, 'scvAddress');
       if (name === 'role_granted_event') assert.equal(fields.role, 'scvU32');
+    } else if (name === 'guardian_changed_event') {
+      assert.equal(fields.guardian, undefined); // #[topic] field
+      assert.equal(fields.admin, 'scvAddress');
+    } else if (name.startsWith('paused_') || name.startsWith('unpaused_')
+      || name.startsWith('emergency_')) {
+      assert.equal(fields.admin, undefined); // #[topic] field
+      assert.equal(fields.domain, 'scvMap');
+      if (name !== 'emergency_cleared_event') assert.equal(fields.reason_code, 'scvU32');
+      else assert.equal(fields.reason_code, undefined);
+    } else if (name === 'guardian_changed_event') {
+      assert.equal(fields.guardian, undefined); // #[topic] field
+      assert.equal(fields.admin, 'scvAddress');
     } else {
       assert.equal(fields.proposal_id, undefined); // #[topic] field
       if (name === 'upgrade_approved_event' || name === 'upgrade_proposal_executed_event') {
