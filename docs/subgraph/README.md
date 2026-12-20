@@ -9,8 +9,8 @@ remains the runnable local reference.
 - [`schema.graphql`](schema.graphql) — entities for every contributor-directed
   contract event (`RegisteredEvent`, `BotStatusChangedEvent`, `VerifiedEvent`,
   `VerificationRevokedEvent`, `RemovedEvent`, `RenamedEvent`, the challenge
-  lifecycle, and the address-rotation lifecycle), plus a derived `Contributor`
-  aggregate.
+  lifecycle, the address-rotation lifecycle, and the admin-transfer lifecycle),
+  plus a derived `Contributor` aggregate.
 
 ## Schema Overview & Evolution
 
@@ -113,6 +113,9 @@ the contract does not emit.
 | `RotationExecutedEvent` | `rotation_executed_event` | `github_username` (topic), `old_address`, `new_address`, `timestamp` | `RotationExecutedEvent` |
 | `RotationCancelledEvent` | `rotation_cancelled_event` | `github_username` (topic), `cancelled_by`, `timestamp` | `RotationCancelledEvent` |
 | `RoleGrantPendingEvent` | `role_grant_pending_event` | `address` (topic), `role`, `admin`, `activate_at`, `timestamp` | `RoleGrantPendingEvent` |
+| `AdminTransferProposedEvent` | `admin_transfer_proposed_event` | `new_admin` (topic), `proposed_by`, `executable_at`, `timestamp` | `AdminTransferProposedEvent` |
+| `AdminTransferCancelledEvent` | `admin_transfer_cancelled_event` | `cancelled_by` (topic), `timestamp` | `AdminTransferCancelledEvent` |
+| `AdminTransferExecutedEvent` | `admin_transfer_executed_event` | `new_admin` (topic), `previous_admin`, `timestamp` | `AdminTransferExecutedEvent` |
 
 > **Pending role grants (Issue #630):** `set_role` behind a `set_role_delay`
 > timelock emits `RoleGrantPendingEvent` instead of `RoleGrantedEvent`. Handler:
@@ -357,9 +360,6 @@ missing, duplicate, stale or ambiguous entries.
 | `verification_configured_event` | Operational administration or RBAC telemetry; available via raw event indexer |
 | `audit_config_changed_event` | Operational administration or RBAC telemetry; available via raw event indexer |
 | `oracle_allowlist_rotated_event` | Operational administration or RBAC telemetry; available via raw event indexer |
-| `admin_transfer_proposed_event` | Operational administration or RBAC telemetry; available via raw event indexer |
-| `admin_transfer_cancelled_event` | Operational administration or RBAC telemetry; available via raw event indexer |
-| `admin_transfer_executed_event` | Operational administration or RBAC telemetry; available via raw event indexer |
 
 Run `make subgraph-parity` to verify the event inventory, mapping table,
 Graph schema, and waivers locally. Changes to an event name (including topic

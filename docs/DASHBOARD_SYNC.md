@@ -29,6 +29,9 @@ type; these rows match `src/events.rs` emission.
 | `PausedEvent` / `UnpausedEvent` | `paused_event` / `unpaused_event` | `timestamp` |
 | `RoleGrantedEvent` / `RoleRevokedEvent` | `role_granted_event` / `role_revoked_event` | `role`, `admin`, `timestamp` / `admin`, `timestamp` |
 | `RoleGrantPendingEvent` | `role_grant_pending_event` | `address` (topic), `role`, `admin`, `activate_at`, `timestamp` — queued behind `set_role_delay`; see [subgraph handler mapping](subgraph/README.md) and [ADMIN_RUNBOOK timelocked grants](ADMIN_RUNBOOK.md#timelocked-role-grants-issue-220) |
+| `AdminTransferProposedEvent` | `admin_transfer_proposed_event` | `new_admin` (topic), `proposed_by`, `executable_at`, `timestamp` — see [subgraph handler mapping](subgraph/README.md) |
+| `AdminTransferCancelledEvent` | `admin_transfer_cancelled_event` | `cancelled_by` (topic), `timestamp` — see [subgraph handler mapping](subgraph/README.md) |
+| `AdminTransferExecutedEvent` | `admin_transfer_executed_event` | `new_admin` (topic), `previous_admin`, `timestamp` — see [subgraph handler mapping](subgraph/README.md) |
 
 > **Bot flag:** update the dashboard's `is_bot` column from `BotStatusChangedEvent`
 > instead of re-exporting the registry; the latest event per `github_username`
