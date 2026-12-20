@@ -47,7 +47,7 @@ build / wasm-size). Every pull request and push to `main` runs these jobs from
 | `abi-consistency` | `./scripts/check_error_codes.sh` (`make error-codes`) and `./scripts/check_event_topics.sh` (`make event-topics`) — fails on any `ContractError` / event-topic drift; `make storage-rent-estimator` also checks golden output and stable invalid-input errors |
 | `storage-budgets` | `make storage-help-check`, `make storage-footprint-check`, and `make storage-rent-check` |
 | `check` (fixture gate) | `make fixture-pairing-self-test` and `make fixture-pairing BASE_REF=origin/<PR base>`; the workflow fetches full history and uses `github.base_ref` for pull requests |
-| `check` (offline script tests) | `make test-payout-allowlist` and `make test-verify-merkle-export` (Python standard library only) |
+| `check` (offline script tests) | `make test-payout-allowlist`, `make test-verify-merkle-export`, and `make test-export-registry` (Python standard library only) |
 | `oracle-proof-tests` | `cargo test --lib oracle_proof` |
 | `cargo-deny` | `cargo deny --config deny.toml check` (see [Supply-chain checks](#supply-chain-checks)) |
 | `mutants` | `cargo mutants --config mutants.toml --file src/utils.rs` — nightly and `workflow_dispatch` only (see [Mutation Testing](#mutation-testing--utilsrs-issue-243)) |
