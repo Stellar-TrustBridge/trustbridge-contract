@@ -78,7 +78,7 @@ pub use storage::{
     HealthSnapshot, PauseReason, PendingBatchRemove, PendingRoleGrant, PendingRotation,
     RecordProof, RepairReport, Role, RoleHolder, Stats, VerificationConfig, VerifierAllowEntry,
     WasmAttestation, WasmProvenance, LAST_UPG_KEY, MAX_AUDIT_LOG_ENTRIES, MAX_FALLBACK_ADDRESSES,
-    MAX_VERIFIERS, AdminTransferProposal,
+    MAX_RESERVED, MAX_VERIFIERS, AdminTransferProposal,
 };
 pub use version::Version;
 
