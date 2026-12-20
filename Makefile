@@ -53,7 +53,7 @@ FUTURENET_DRY_RUN ?= false
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
-	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
+	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry payout-allowlist dr-test \
 	test-futurenet-smoke test-deploy assert-build invoke-verify invoke-revoke-verification \
 	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
@@ -351,7 +351,13 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-bulk-revoke test-validate-registry test-deploy ## Run full local quality gate
+bench-regression-test: ## Test threshold logic of check_bench_regression.sh (Issue #1049)
+	bash scripts/test_check_bench_regression.sh
+
+version-parity-test: ## Test check_version_parity.sh against fixture version files (Issue #1052)
+	bash scripts/test_check_version_parity.sh
+
+check: fmt lint error-codes version-parity-check version-parity-test event-topics test-event-indexer event-topics-message-test bench-regression-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-validate-registry test-deploy test-bulk-revoke ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
@@ -749,6 +755,11 @@ ttl-keeper: require-contract-id ## Extend TTL for all registry records — see d
 		./scripts/ttl_keeper.sh \
 		$(if $(filter true,$(TTL_KEEPER_DRY_RUN)),--dry-run,) \
 		$(if $(TTL_KEEPER_BATCH_SIZE),--batch-size $(TTL_KEEPER_BATCH_SIZE),)
+
+payout-allowlist: ## Generate verified-only payout allowlist CSV (NETWORK, CONTRACT_ID, SOURCE=default, EXPORT_FILE/OUTPUT_FILE)
+	@test -n "$(strip $(CONTRACT_ID))" || { echo "ERROR: CONTRACT_ID is required (make payout-allowlist NETWORK=testnet CONTRACT_ID=C...)" >&2; exit 1; }
+	@test -n "$(strip $(NETWORK))" || { echo "ERROR: NETWORK is required (testnet|futurenet|mainnet)" >&2; exit 1; }
+	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/payout_allowlist.sh
 
 export-registry: require-contract-id ## Export full registry to JSON (admin) — see docs/DEPLOYMENT.md#registry-export--import (SOURCE=admin, CONTRACT_ID, EXPORT_FILE)
 	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/export_registry.sh

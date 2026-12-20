@@ -565,6 +565,10 @@ pub struct HealthProbes {
     pub admin_set: bool,
     /// Current registry index generation (bumped on removals).
     pub index_gen: u32,
+    /// Whether the emergency pause circuit breaker is active.
+    pub emergency_paused: bool,
+    /// Ledger timestamp when the emergency pause was last activated (0 if never).
+    pub emergency_pause_ts: u64,
 }
 
 /// A pending squatter-challenge record stored per username (Issue #214).
@@ -2958,10 +2962,7 @@ mod address_rotation_storage_tests {
 
             set_rotation_delay(&env, 86_400);
             assert_eq!(get_rotation_delay(&env), 86_400);
-            assert_eq!(
-                env.storage().instance().get(&ROT_DELAY_KEY),
-                Some(86_400)
-            );
+            assert_eq!(env.storage().instance().get(&ROT_DELAY_KEY), Some(86_400));
         });
     }
 
@@ -3783,7 +3784,6 @@ mod storage_rent_playbook_tests {
         );
     }
 }
-
 
 // ── WASM provenance storage accessors (Issue #1000) ──────────────────────────
 
