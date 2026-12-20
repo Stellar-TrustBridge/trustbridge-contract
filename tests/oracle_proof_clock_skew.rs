@@ -43,7 +43,10 @@ fn check_boundary(now: u64, signed_expiry: u64, paused: bool, expected: Result<(
     });
     let seed = Sha256::digest(b"trustbridge-oracle-test-key-v1");
     let signing_key = SigningKey::from_bytes(&seed.into());
-    let signature = signing_key.sign(&message.to_array());
+    let len = message.len() as usize;
+    let mut message_buf = [0u8; 256];
+    message.copy_into_slice(&mut message_buf[..len]);
+    let signature = signing_key.sign(&message_buf[..len]);
     let proof = OracleProof {
         oracle_pubkey: key,
         message,
