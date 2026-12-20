@@ -73,7 +73,7 @@ build-legacy: install-target ## Build with cargo directly (wasm32-unknown-unknow
 test: ## Run unit tests
 	cargo test
 
-test-homoglyph: ## Run the homoglyph_corpus security regression suite (CI blocking step)
+test-homoglyph: ## Run the homoglyph_corpus security regression suite (local-only; not run in CI)
 	cargo test --test homoglyph_corpus
 
 test-rehearsal: build ## Run protocol-upgrade rehearsal (requires pre-built WASM)
