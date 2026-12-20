@@ -50,7 +50,7 @@ FUTURENET_DRY_RUN ?= false
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
 	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
-	test-futurenet-smoke assert-build invoke-verify invoke-revoke-verification \
+	test-futurenet-smoke test-deploy assert-build invoke-verify invoke-revoke-verification \
 	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
@@ -319,7 +319,7 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-deploy ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
@@ -380,7 +380,7 @@ deploy-testnet: build ## Deploy to Stellar Testnet
 deploy-mainnet: build ## Deploy to Stellar Mainnet (requires explicit ADMIN and CONFIRM_MAINNET=yes)
 	@if [ -z "$(ADMIN)" ]; then echo "Set ADMIN to the G-address of the contract admin."; exit 1; fi
 	@if [ "$(CONFIRM_MAINNET)" != "yes" ]; then echo "ERROR: CONFIRM_MAINNET=yes is required for mainnet deployment to prevent accidental mainnet deploys."; exit 1; fi
-	NETWORK=mainnet ADMIN=$(ADMIN) ./scripts/deploy.sh
+	NETWORK=mainnet ADMIN=$(ADMIN) CONFIRM_MAINNET=$(CONFIRM_MAINNET) WASM_HASH_STRICT=$(WASM_HASH_STRICT) ./scripts/deploy.sh
 
 require-contract-id:
 	@if [ -z "$(CONTRACT_ID)" ]; then \
@@ -681,6 +681,9 @@ test-demo-e2e: ## Offline happy/failure tests for scripts/demo_e2e.sh
 
 test-futurenet-smoke: ## Offline smoke-script test (dry-run, happy path, and failure paths)
 	./scripts/test_futurenet_smoke.sh
+
+test-deploy: ## Offline tests for deploy.sh network guards and argument handling
+	bash scripts/test_deploy.sh
 network-params: ## Print RPC, passphrase, and funding parameters for NETWORK (fails on unknown NETWORK)
 	@case "$(NETWORK)" in \
 	  testnet)   echo "NETWORK=testnet";   echo "RPC_URL=https://soroban-testnet.stellar.org"; echo "PASSPHRASE=Test SDF Network ; September 2015"; echo "FRIENDBOT=https://friendbot.stellar.org" ;; \

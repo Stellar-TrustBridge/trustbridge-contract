@@ -32,6 +32,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | `simulate_pause.sh` | Exercise the pause / unpause lifecycle. |
 | `futurenet_smoke_test.sh` | End-to-end smoke test against futurenet (`get_health_probes` after init, `get_stats`, `has_record`). |
 | `test_futurenet_smoke.sh` | Offline regression test for `futurenet_smoke_test.sh` (dry-run, live ordering, and failure paths). |
+| `test_deploy.sh` | Offline tests for `deploy.sh` network guards, mainnet confirmation, missing inputs, strict WASM pin, and contract ID output (Issue #1048). |
 | `storage_rent_estimator.py` | Estimate on-chain storage entry counts from `docs/storage-rent-estimator.inputs.v1.json`; warns on `CHUNK_SIZE` drift vs `src/storage.rs` (Issue #290). |
 
 ---

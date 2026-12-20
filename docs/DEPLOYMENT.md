@@ -30,6 +30,8 @@ Copy [`.env.example`](../.env.example) to `.env` and configure:
 | `SOURCE` | No | Stellar CLI identity name (default: `default`) |
 | `ALIAS` | No | CLI contract alias (default: `trustbridge`) |
 | `INIT` | No | Auto-initialize after deploy (default: `true`) |
+| `CONFIRM_MAINNET` | Mainnet only | Must be `yes`; `deploy.sh` refuses `NETWORK=mainnet` otherwise |
+| `WASM_HASH_STRICT` | No | `1` verifies the WASM hash against `wasm-hash.pin` before deploying (default: `0`) |
 
 ---
 
@@ -80,10 +82,17 @@ NETWORK=testnet ADMIN=$ADMIN SOURCE=deployer ./scripts/deploy.sh
 
 The script:
 
-1. Builds WASM if missing
-2. Runs `stellar contract deploy`
-3. Calls `initialize(admin)`
-4. Writes `deployments/testnet.json`
+1. Rejects an unknown `NETWORK` (only `testnet`, `futurenet`, `mainnet` are accepted)
+2. Requires `CONFIRM_MAINNET=yes` when `NETWORK=mainnet`
+3. Requires `ADMIN` before any network call
+4. Builds WASM if missing
+5. Verifies the WASM hash against `wasm-hash.pin` when `WASM_HASH_STRICT=1`
+6. Runs `stellar contract deploy` and prints the contract ID
+7. Calls `initialize(admin)`
+8. Writes `deployments/<network>.json`
+
+Offline regression tests for these guards live in `scripts/test_deploy.sh`
+(`make test-deploy`).
 
 ### 4. Verify deployment
 
@@ -193,7 +202,7 @@ Before every mainnet deploy, complete both confirmation steps:
    export CONFIRM_MAINNET=yes
    make deploy-mainnet
    ```
-   The `deploy-mainnet` Makefile target refuses to run unless `CONFIRM_MAINNET` is set to `yes`. This prevents accidental mainnet invocations from a default `make` run.
+   The `deploy-mainnet` Makefile target refuses to run unless `CONFIRM_MAINNET` is set to `yes`. This prevents accidental mainnet invocations from a default `make` run. `scripts/deploy.sh` enforces the same guard directly, so a bare `NETWORK=mainnet ./scripts/deploy.sh` also fails without `CONFIRM_MAINNET=yes`.
 
 ### Post-deploy verification
 
