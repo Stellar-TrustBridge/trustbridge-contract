@@ -19,6 +19,9 @@
 //! | `batch_remove_proposed_event`    | `BatchRemoveProposedEvent` XDR decode|
 //! | `batch_remove_executed_event`    | `BatchRemoveExecutedEvent` XDR decode|
 //! | `batch_remove_cancelled_event`   | `BatchRemoveCancelledEvent` XDR decode|
+//! | `admin_transfer_proposed_event`  | `AdminTransferProposedEvent` XDR decode|
+//! | `admin_transfer_cancelled_event` | `AdminTransferCancelledEvent` XDR decode|
+//! | `admin_transfer_executed_event`  | `AdminTransferExecutedEvent` XDR decode|
 //!
 //! Each fixture is a base64-encoded XDR `ScVal` (the value half of a contract
 //! event or return value) paired with a `.meta` JSON sidecar that records the
@@ -309,7 +312,35 @@ fn generate_xdr_fixtures() {
         .publish(&env);
     });
 
+    // Issue #1065: admin transfer lifecycle event payload fixtures.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            AdminTransferCancelledEvent, AdminTransferExecutedEvent, AdminTransferProposedEvent,
+        };
+        AdminTransferProposedEvent {
+            new_admin: second.clone(),
+            proposed_by: admin.clone(),
+            executable_at: 1_700_000_200,
+            timestamp: 1_700_000_010,
+        }
+        .publish(&env);
+        AdminTransferCancelledEvent {
+            cancelled_by: admin.clone(),
+            timestamp: 1_700_000_011,
+        }
+        .publish(&env);
+        AdminTransferExecutedEvent {
+            new_admin: second.clone(),
+            previous_admin: admin.clone(),
+            timestamp: 1_700_000_012,
+        }
+        .publish(&env);
+    });
+
     for (name, kind, timestamp) in [
+        ("admin_transfer_proposed_event", "admin_transfer_proposed", 1_700_000_010u64),
+        ("admin_transfer_cancelled_event", "admin_transfer_cancelled", 1_700_000_011),
+        ("admin_transfer_executed_event", "admin_transfer_executed", 1_700_000_012),
         ("upgraded_event", "upgraded", 1_700_000_000u64),
         ("role_granted_event", "role_granted", 1_700_000_001),
         ("role_revoked_event", "role_revoked", 1_700_000_002),

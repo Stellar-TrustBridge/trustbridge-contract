@@ -45,6 +45,9 @@ for (const { name, retval_xdr, decoded } of fixture.cases) {
  * The metadata is a fixture envelope; ledger_hint is NOT an event data field.
  */
 const eventFixtureNames = [
+  'admin_transfer_proposed_event',
+  'admin_transfer_cancelled_event',
+  'admin_transfer_executed_event',
   'upgraded_event',
   'role_granted_event',
   'role_revoked_event',
@@ -75,7 +78,16 @@ for (const name of eventFixtureNames) {
     assert.ok(Number.isInteger(meta.ledger_hint) && meta.ledger_hint > 0);
     const fields = decodeEventData(encoded);
     assert.equal(fields.timestamp, 'scvU64');
-    if (name === 'upgraded_event') {
+    if (name === 'admin_transfer_proposed_event') {
+      assert.equal(fields.new_admin, undefined); // #[topic] field
+      assert.equal(fields.proposed_by, 'scvAddress');
+      assert.equal(fields.executable_at, 'scvU64');
+    } else if (name === 'admin_transfer_cancelled_event') {
+      assert.equal(fields.cancelled_by, undefined); // #[topic] field
+    } else if (name === 'admin_transfer_executed_event') {
+      assert.equal(fields.new_admin, undefined); // #[topic] field
+      assert.equal(fields.previous_admin, 'scvAddress');
+    } else if (name === 'upgraded_event') {
       assert.equal(fields.new_wasm_hash, undefined); // #[topic] field
       assert.equal(fields.domain, 'scvMap');
     } else if (name.startsWith('role_')) {
