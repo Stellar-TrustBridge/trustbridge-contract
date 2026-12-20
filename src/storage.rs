@@ -1326,17 +1326,6 @@ pub fn set_emergency_pause_ts(env: &Env, ts: u64) {
     env.storage().instance().set(&EMERGENCY_PAUSE_TS_KEY, &ts);
 }
 
-/// Rejects the call while the emergency pause flag is set.
-#[allow(dead_code)] // Staged for the emergency-pause call-site consolidation; not yet invoked
-                    // by an entry point. Covered by `storage_dead_code_tests`.
-pub fn require_not_emergency_paused(env: &Env) -> Result<(), ContractError> {
-    if get_emergency_pause(env) {
-        Err(ContractError::Paused)
-    } else {
-        Ok(())
-    }
-}
-
 // ── Guardian (Issue #196) ─────────────────────────────────────────────────────
 
 /// Returns the designated guardian address, or `None` if none has been set.
@@ -1371,6 +1360,10 @@ pub fn is_paused(env: &Env) -> bool {
 }
 
 /// Rejects the call while the contract is paused (normal or emergency).
+///
+/// This is the single pause gate for every entry point: it tests both the
+/// normal pause flag (`PAUSED_KEY`) and the emergency pause flag
+/// (`EMERGENCY_PAUSE_KEY`). There is no emergency-only gate (Issue #1043).
 pub fn require_not_paused(env: &Env) -> Result<(), ContractError> {
     if is_paused(env) || get_emergency_pause(env) {
         Err(ContractError::Paused)
@@ -2813,6 +2806,41 @@ mod storage_dead_code_tests {
                 has_role_or_admin(&env, &rbac_admin, Role::Revoker),
                 "RBAC Admin must return true for any role check"
             );
+        });
+    }
+
+    /// Issue #1043: `require_not_paused` is the single pause gate and must
+    /// reject on either flag independently, and accept only when both are
+    /// clear. There is no emergency-only gate.
+    #[test]
+    fn test_require_not_paused_gates_both_flags() {
+        let env = make_env();
+        let contract_id = setup_contract(&env);
+
+        env.as_contract(&contract_id, || {
+            // Neither flag set → allowed.
+            assert_eq!(require_not_paused(&env), Ok(()));
+
+            // Normal pause only → rejected.
+            set_paused(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+            set_paused(&env, false);
+
+            // Emergency pause only → rejected.
+            set_emergency_pause(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Both flags set → rejected.
+            set_paused(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Clearing the emergency flag alone still leaves the normal pause.
+            set_emergency_pause(&env, false);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Clearing both → allowed again.
+            set_paused(&env, false);
+            assert_eq!(require_not_paused(&env), Ok(()));
         });
     }
 }
