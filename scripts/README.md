@@ -28,6 +28,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | Fixture pairing gate | `make fixture-pairing-self-test fixture-pairing BASE_REF=origin/main` — validates the gate and checks the selected PR base ref. |
 | `ttl_keeper.sh` | Walk the index and bump persistent-entry TTLs. |
 | `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing. |
+| `test_bulk_revoke.sh` | Offline regression test for `bulk_revoke.sh` (validation, happy path, dry-run, error handling, mainnet guard). Run with `make test-bulk-revoke`. |
 | `simulate_pause.sh` | Exercise the pause / unpause lifecycle. |
 | `simulate_register.sh` | Simulate `register` (`--send=no`) for baseline, max-length, or both (`make simulate-register*`). |
 | `test_simulate_register.sh` | Offline regression test for `simulate_register.sh` (validation, mainnet guard, `--send=no`). |

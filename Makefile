@@ -47,7 +47,7 @@ FUTURENET_DRY_RUN ?= false
 	fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
-	test-trustbridge-client test-simulate-pause test-simulate-register test-event-indexer \
+	test-trustbridge-client test-simulate-pause test-simulate-register test-event-indexer test-bulk-revoke \
 	simulate-register simulate-register-max simulate-register-compare \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
@@ -150,6 +150,9 @@ test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and clea
 
 test-simulate-register: ## Test simulate-register validation, mainnet guard, and --send=no with a stub Stellar CLI
 	bash scripts/test_simulate_register.sh
+
+test-bulk-revoke: ## Test bulk_revoke.sh happy path, dry-run, error handling, and mainnet guard with a stub Stellar CLI
+	bash scripts/test_bulk_revoke.sh
 
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 
@@ -342,7 +345,7 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-bulk-revoke ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
