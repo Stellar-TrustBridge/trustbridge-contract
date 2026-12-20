@@ -301,6 +301,9 @@ from `TOPIC_TABLE`, or if the Subgraph column disagrees with the README.
 | `batch_remove_cancelled_event` | `batch_remove_cancelled` | `batch` | waived |
 | `audit_config_changed_event` | `audit_config_changed` | `audit` | waived |
 | `oracle_allowlist_rotated_event` | `oracle_allowlist_rotated` | `admin` | waived |
+| `admin_transfer_proposed_event` | `admin_transfer_proposed` | `admin` | waived |
+| `admin_transfer_cancelled_event` | `admin_transfer_cancelled` | `admin` | waived |
+| `admin_transfer_executed_event` | `admin_transfer_executed` | `admin` | waived |
 
 There is no dedicated pending-reverify event (Issue #866). Dashboards use
 `registered_event` (compare the new address with a locally mirrored prior
