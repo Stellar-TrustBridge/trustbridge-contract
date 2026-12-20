@@ -44,7 +44,7 @@ FUTURENET_DRY_RUN ?= false
 	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
-	test-trustbridge-client test-simulate-pause test-event-indexer \
+	test-trustbridge-client test-simulate-pause test-bulk-verify test-event-indexer \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
@@ -143,6 +143,9 @@ test-trustbridge-client: ## Test the Python operator client's Stellar CLI succes
 
 test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI
 	bash scripts/test_simulate_pause.sh
+
+test-bulk-verify: ## Test bulk_verify.sh batching, duplicates, failures, and fallback with a stub Stellar CLI
+	bash scripts/test_bulk_verify.sh
 
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 

@@ -28,6 +28,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | Fixture pairing gate | `make fixture-pairing-self-test fixture-pairing BASE_REF=origin/main` — validates the gate and checks the selected PR base ref. |
 | `ttl_keeper.sh` | Walk the index and bump persistent-entry TTLs. |
 | `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing. |
+| `test_bulk_verify.sh` | Offline regression test for `bulk_verify.sh` using a stub Stellar CLI (happy path, duplicates, unregistered usernames, CLI failures, batching/limit flags, and per-username fallback). Run with `make test-bulk-verify`. |
 | `simulate_pause.sh` | Exercise the pause / unpause lifecycle. |
 | `futurenet_smoke_test.sh` | End-to-end smoke test against futurenet (`get_health_probes` after init, `get_stats`, `has_record`). |
 | `test_futurenet_smoke.sh` | Offline regression test for `futurenet_smoke_test.sh` (dry-run, live ordering, and failure paths). |
