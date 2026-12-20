@@ -953,7 +953,7 @@ impl TrustBridgeContract {
     /// same path that maintains this index, so the admin appears as a holder
     /// like any other.
     ///
-    /// `limit` is capped at [`MAX_ROLE_PAGE_LIMIT`]; `0` means "use the cap".
+    /// `limit` is capped at `MAX_ROLE_PAGE_LIMIT`; `0` means "use the cap".
     /// An `offset` past the end returns an empty page rather than an error.
     ///
     /// Read-only; no auth required. Role assignments are public information —
