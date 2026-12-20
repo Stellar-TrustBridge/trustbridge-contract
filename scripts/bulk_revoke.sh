@@ -16,7 +16,7 @@
 #
 # Safety rules:
 #   - NETWORK never defaults to mainnet; explicit --network mainnet required.
-#   - Dry-run prints what would run without submitting any transaction.
+#   - Dry-run prints what would run without submitting any transaction(as it is just to simulate transaction to be executed without actually running the transaction).
 #   - Without --yes, prompts for confirmation before sending to mainnet.
 #   - Failures do not abort the batch unless --continue-on-error is omitted.
 #
