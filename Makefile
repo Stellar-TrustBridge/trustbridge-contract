@@ -44,7 +44,8 @@ FUTURENET_DRY_RUN ?= false
 	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
-	test-trustbridge-client test-simulate-pause test-event-indexer \
+	test-trustbridge-client test-simulate-pause test-simulate-register test-event-indexer \
+	simulate-register simulate-register-max simulate-register-compare \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
@@ -143,6 +144,9 @@ test-trustbridge-client: ## Test the Python operator client's Stellar CLI succes
 
 test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI
 	bash scripts/test_simulate_pause.sh
+
+test-simulate-register: ## Test simulate-register validation, mainnet guard, and --send=no with a stub Stellar CLI
+	bash scripts/test_simulate_register.sh
 
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 
@@ -416,6 +420,24 @@ invoke-register: require-contract-id ## Register a GitHub username (GITHUB_USER,
 		-- register \
 		--github-username $(GITHUB_USER) \
 		--stellar-address $(STELLAR_ADDR)
+
+simulate-register: require-contract-id ## Simulate register (baseline username) with --send=no (STELLAR_ADDR required)
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh baseline "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
+
+simulate-register-max: require-contract-id ## Simulate register (39-char username) with --send=no (STELLAR_ADDR required)
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh max "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
+
+simulate-register-compare: require-contract-id ## Simulate baseline + max-length register and write simulate-register-results.txt
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh compare "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
 
 invoke-lookup: require-contract-id ## Look up a GitHub username (read-only simulation)
 	$(STELLAR) contract invoke \
