@@ -49,7 +49,7 @@ deploy_log="$(mktemp)"
 trap 'rm -f "$deploy_log"' EXIT
 
 echo "==> Deploying to Futurenet with ADMIN=$ADMIN"
-if ! NETWORK=futurenet INIT=true ADMIN="$ADMIN" "$ROOT/scripts/deploy.sh" 2>&1 | tee "$deploy_log"; then
+if ! NETWORK=futurenet INIT=true ADMIN="$ADMIN" SOURCE="$SOURCE" RPC_URL="$RPC_URL" STELLAR="$STELLAR" "$ROOT/scripts/deploy.sh" 2>&1 | tee "$deploy_log"; then
   if grep -Eqi "$FUNDING_ERROR_PATTERN" "$deploy_log"; then
     echo "ERROR: Futurenet deploy failed at the faucet/funding step." >&2
     echo "Friendbot rate limits apply per account/IP and per time window." >&2

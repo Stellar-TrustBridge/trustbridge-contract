@@ -22,15 +22,18 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, CSV formula escaping, and byte-for-byte row round-trips (Issues #990, #1057). |
 | `test_check_fixture_pairing.sh` | Self-test proving the pull-request fixture gate rejects Rust-only fixture changes (Issue #988). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
+| `test_validate_registry.sh` | Offline regression test for `validate_registry.sh` using a stub Stellar CLI (happy path, address/verified/missing-on-chain/extra-on-chain mismatches, malformed JSON, and usage errors with exact exit codes and messages). Run with `make test-validate-registry`. |
 | Dry-run export validation | `CONTRACT_ID=C... SOURCE=admin python3 scripts/export_registry.py --dry-run` — exits 0 on valid attestation, writes nothing, prints count + merkle root. |
 | Offline Merkle verification | `python3 scripts/verify_merkle_export.py registry-export-testnet.json` — no network or signer required; exits non-zero for missing roots, malformed pages, or mismatches. |
 | Offline operator regression tests | `make test-payout-allowlist test-verify-merkle-export` — stdlib-only; no Stellar CLI, network, or credentials required. |
 | Fixture pairing gate | `make fixture-pairing-self-test fixture-pairing BASE_REF=origin/main` — validates the gate and checks the selected PR base ref. |
 | `ttl_keeper.sh` | Walk the index and bump persistent-entry TTLs. |
 | `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing. |
+| `test_bulk_verify.sh` | Offline regression test for `bulk_verify.sh` using a stub Stellar CLI (happy path, duplicates, unregistered usernames, CLI failures, batching/limit flags, and per-username fallback). Run with `make test-bulk-verify`. |
 | `simulate_pause.sh` | Exercise the pause / unpause lifecycle. |
 | `futurenet_smoke_test.sh` | End-to-end smoke test against futurenet (`get_health_probes` after init, `get_stats`, `has_record`). |
 | `test_futurenet_smoke.sh` | Offline regression test for `futurenet_smoke_test.sh` (dry-run, live ordering, and failure paths). |
+| `test_deploy.sh` | Offline tests for `deploy.sh` network guards, mainnet confirmation, missing inputs, strict WASM pin, and contract ID output (Issue #1048). |
 | `storage_rent_estimator.py` | Estimate on-chain storage entry counts from `docs/storage-rent-estimator.inputs.v1.json`; warns on `CHUNK_SIZE` drift vs `src/storage.rs` (Issue #290). |
 
 ---

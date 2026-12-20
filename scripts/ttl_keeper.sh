@@ -11,10 +11,12 @@
 #   CONTRACT_ID  — deployed contract ID (required)
 #   SOURCE       — Stellar CLI identity to pay the transaction fee (required)
 #   NETWORK      — testnet | mainnet | futurenet (default: testnet)
+#   TTL_KEEPER_PAGE_DELAY — seconds to sleep between pages (default: 1)
 #
 # Flags:
 #   --dry-run    — walk the index and print batches, but do not send transactions
 #   --batch-size — records to extend per transaction (default: the contract's cap)
+#   --i-understand-mainnet — required to run against NETWORK=mainnet
 #
 # Related:
 #   docs/STORAGE_RENT.md#keeper-implementation — why this exists and when to run it
@@ -30,6 +32,7 @@ NETWORK="${NETWORK:-testnet}"
 SOURCE="${SOURCE:-}"
 CONTRACT_ID="${CONTRACT_ID:-}"
 DRY_RUN=false
+MAINNET_ACKNOWLEDGED=false
 STELLAR="${STELLAR:-stellar}"
 
 # ── Batch cap, read from the contract source ────────────────────────────────
@@ -62,6 +65,7 @@ BATCH_SIZE="$CONTRACT_MAX_BATCH"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)    DRY_RUN=true; shift ;;
+        --i-understand-mainnet) MAINNET_ACKNOWLEDGED=true; shift ;;
         --batch-size) BATCH_SIZE="$2"; shift 2 ;;
         --contract)   CONTRACT_ID="$2"; shift 2 ;;
         --source)     SOURCE="$2"; shift 2 ;;
@@ -82,6 +86,14 @@ fi
 
 if [[ -z "$SOURCE" ]]; then
     echo "ERROR: SOURCE (or --source) must be set to pay the transaction fee." >&2
+    exit 1
+fi
+
+# Mainnet spends real fees and extends real records, so it needs an explicit
+# acknowledgement rather than a default. Same guard as simulate_pause.sh.
+if [[ "${NETWORK,,}" == "mainnet" || "${NETWORK,,}" == "public" ]] \
+    && [[ "$MAINNET_ACKNOWLEDGED" != true ]]; then
+    echo "ERROR: refusing NETWORK=$NETWORK without --i-understand-mainnet." >&2
     exit 1
 fi
 
@@ -136,14 +148,26 @@ while :; do
     fi
 
     # Using get_public_paginated because it's permissionless
+    set +e
     page="$("$STELLAR" contract invoke \
         --id "$CONTRACT_ID" \
         --source-account "$SOURCE" \
         --network "$NETWORK" \
-        -- get_public_paginated --cursor "$cursor" --limit "$BATCH_SIZE")"
-    
+        -- get_public_paginated --cursor "$cursor" --limit "$BATCH_SIZE" 2>&1)"
+    page_rc=$?
+    set -e
+    if [[ $page_rc -ne 0 ]]; then
+        echo "ERROR: could not read page at cursor $cursor" >&2
+        echo "$page" >&2
+        exit 1
+    fi
+
     # Extract usernames from the page
-    usernames_json="$(jq -c '[.records[][0]]' <<<"$page")"
+    if ! usernames_json="$(jq -c '[.records[][0]]' <<<"$page")"; then
+        echo "ERROR: could not parse page at cursor $cursor" >&2
+        echo "$page" >&2
+        exit 1
+    fi
     count="$(jq 'length' <<<"$usernames_json")"
     
     if [[ "$count" -gt 0 ]]; then
@@ -194,6 +218,11 @@ while :; do
 
     has_more="$(jq -r '.has_more' <<<"$page")"
     next_cursor="$(jq -r '.next_cursor' <<<"$page")"
+    if [[ "$has_more" == "null" ]]; then
+        echo "ERROR: page at cursor $cursor has no has_more field" >&2
+        echo "$page" >&2
+        exit 1
+    fi
 
     if [[ "$has_more" != "true" || "$next_cursor" == "null" ]]; then
         break
@@ -201,7 +230,7 @@ while :; do
     cursor="$next_cursor"
     
     # Optional sleep to avoid spamming RPC, as per guidelines "Do not spam RPC"
-    sleep 1
+    sleep "${TTL_KEEPER_PAGE_DELAY:-1}"
 done
 
 echo ""
