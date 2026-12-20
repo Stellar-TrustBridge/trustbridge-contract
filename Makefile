@@ -316,7 +316,10 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+bench-regression-test: ## Test threshold logic of check_bench_regression.sh (Issue #1049)
+	bash scripts/test_check_bench_regression.sh
+
+check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test bench-regression-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
