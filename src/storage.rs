@@ -768,15 +768,19 @@ pub fn remove_record(env: &Env, github_username: &String) {
 /// Existence check for a single registration.
 ///
 /// **Complexity: O(1).** This is a direct persistent-key `has` on
-/// `(REG_KEY, github_username)` — it never touches the flat or chunked
+/// `(REG_KEY, canon(github_username))` — it never touches the flat or chunked
 /// username index, so its cost does not grow with the number of registrations
 /// or chunks (Issue #291). It also does not deserialize the
 /// [`ContributorRecord`] or extend its TTL; callers that need the record or a
 /// TTL bump must go through [`get_record`].
+///
+/// The key is built from the same canonical (ASCII-lowercased) form as
+/// [`get_record`] / [`set_record`], so `Alice`, `ALICE` and `alice` all answer
+/// the same question (Issue #1026).
 pub fn has_record(env: &Env, github_username: &String) -> bool {
     env.storage()
         .persistent()
-        .has(&(REG_KEY, github_username.clone()))
+        .has(&(REG_KEY, canon(env, github_username)))
 }
 
 /// Build the light-client existence proof for `github_username` (Issue #230).
@@ -2187,12 +2191,12 @@ pub fn set_verification_config(env: &Env, attestation: Symbol, expires_in: u64, 
 pub fn get_verified_at(env: &Env, github_username: &String) -> Option<u64> {
     env.storage()
         .persistent()
-        .get(&(VERIFIED_AT_KEY, github_username.clone()))
+        .get(&(VERIFIED_AT_KEY, canon(env, github_username)))
 }
 
 /// Records the ledger timestamp of a successful `verify()` call.
 pub fn set_verified_at(env: &Env, github_username: &String, timestamp: u64) {
-    let key = (VERIFIED_AT_KEY, github_username.clone());
+    let key = (VERIFIED_AT_KEY, canon(env, github_username));
     env.storage().persistent().set(&key, &timestamp);
     env.storage()
         .persistent()
@@ -2205,7 +2209,7 @@ pub fn set_verified_at(env: &Env, github_username: &String, timestamp: u64) {
 pub fn clear_verified_at(env: &Env, github_username: &String) {
     env.storage()
         .persistent()
-        .remove(&(VERIFIED_AT_KEY, github_username.clone()));
+        .remove(&(VERIFIED_AT_KEY, canon(env, github_username)));
 }
 
 /// `true` once `github_username`'s verification has passed the configured
