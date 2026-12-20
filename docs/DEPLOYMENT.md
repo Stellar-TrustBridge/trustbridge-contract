@@ -728,6 +728,10 @@ to set Wave invoke budgets before contributors hit the contract at scale.
 **Prerequisites:**  `CONTRACT_ID` and `STELLAR_ADDR` must be set.  The `SOURCE` account just
 needs to exist on the network — it is not charged.
 
+**Mainnet guard:** the targets refuse `NETWORK=mainnet` (or `public`) unless you pass
+`CONFIRM_MAINNET=yes`.  All three targets run `stellar contract invoke --send=no`, so no
+transaction is submitted and no fees are charged.
+
 ```bash
 export CONTRACT_ID=C...
 export STELLAR_ADDR=G...   # the address that *would* be registered

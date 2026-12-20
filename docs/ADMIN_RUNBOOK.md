@@ -1113,6 +1113,12 @@ If both the normal pause **and** the emergency pause are active, both must be
 cleared before writes resume. Clear them in either order; the contract tests
 both flags independently in `require_not_paused`.
 
+`require_not_paused` is the **single** pause gate for every entry point: it
+rejects with `ContractError::Paused` when either `PAUSED_KEY` (normal pause) or
+`EMERGENCY_PAUSE_KEY` (emergency pause) is set. There is no emergency-only
+gate — no entry point is blocked by the emergency pause while remaining open
+during a normal pause (Issue #1043).
+
 ## Wave Pause Checklist
 
 Use this when freezing writes during an active Wave.
