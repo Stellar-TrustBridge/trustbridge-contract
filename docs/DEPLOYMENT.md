@@ -510,10 +510,11 @@ also sign. See [ABI.md](ABI.md#register) for full auth requirements and failure 
 
 ## Futurenet smoke test
 
-`scripts/futurenet_smoke_test.sh` deploys a fresh contract to Futurenet and checks
-that `get_stats` reads `{total: 0, verified: 0}` and that `has_record` returns
-`false` for an unregistered username. It is a deploy sanity check, not a
-replacement for `cargo test`.
+`scripts/futurenet_smoke_test.sh` deploys a fresh contract to Futurenet and runs
+three read-only checks, each once: `get_health_probes` (unpaused, `total=0`,
+`verified=0`), `get_stats` (`{total: 0, verified: 0, ever_verified: 0}`), and
+`has_record` (`false` for an unregistered username). It is a deploy sanity
+check, not a replacement for `cargo test`.
 
 ```bash
 ADMIN=G... make futurenet-smoke

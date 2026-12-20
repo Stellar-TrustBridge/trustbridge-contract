@@ -88,21 +88,16 @@ if [[ -z "$CONTRACT_ID" ]]; then
   exit 1
 fi
 
-echo "==> Smoke: get_health_probes after init should report unpaused, total=0, verified=0"
-"$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" --network futurenet --rpc-url "$RPC_URL" -- get_health_probes
+smoke_invoke "get_health_probes after init should report unpaused, total=0, verified=0" \
+  "$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" \
+  --network futurenet --rpc-url "$RPC_URL" -- get_health_probes
 
-echo "==> Smoke: get_stats on a fresh deploy should be {total: 0, verified: 0, ever_verified: 0}"
-smoke_invoke "get_stats on a fresh deploy should be {total: 0, verified: 0}" \
-  stellar contract invoke --id "$CONTRACT_ID" --source-account "${SOURCE:-default}" \
-  --network futurenet -- get_stats
+smoke_invoke "get_stats on a fresh deploy should be {total: 0, verified: 0, ever_verified: 0}" \
+  "$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" \
+  --network futurenet --rpc-url "$RPC_URL" -- get_stats
 
 smoke_invoke "has_record on an unregistered username should be false" \
-  stellar contract invoke --id "$CONTRACT_ID" --source-account "${SOURCE:-default}" \
-  --network futurenet -- has_record --github-username smoke-test-user
-echo "==> Smoke: get_stats on a fresh deploy should be {total: 0, verified: 0}"
-"$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" --network futurenet --rpc-url "$RPC_URL" -- get_stats
-
-echo "==> Smoke: has_record on an unregistered username should be false"
-"$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" --network futurenet --rpc-url "$RPC_URL" -- has_record --github_username smoke-test-user
+  "$STELLAR" contract invoke --id "$CONTRACT_ID" --source-account "$SOURCE" \
+  --network futurenet --rpc-url "$RPC_URL" -- has_record --github_username smoke-test-user
 
 echo "==> Futurenet smoke checks passed for ${CONTRACT_ID}"
