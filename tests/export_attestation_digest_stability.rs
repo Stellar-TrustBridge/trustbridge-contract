@@ -55,10 +55,17 @@ fn test_digest_is_stable_across_repeated_calls_for_same_page() {
     register_n(&env, &contract_id, 5);
 
     env.mock_all_auths();
-    let (digest_a, digest_b) = env.as_contract(&contract_id, || {
-        let a = TrustBridgeContract::export_attestation(env.clone(), None, 10).unwrap();
-        let b = TrustBridgeContract::export_attestation(env.clone(), None, 10).unwrap();
-        (a.digest, b.digest)
+    // Each admin-gated read gets its own frame: two `admin.require_auth()`
+    // calls in one frame trip `Auth(ExistingValue)` under SDK 26 recording auth.
+    let digest_a = env.as_contract(&contract_id, || {
+        TrustBridgeContract::export_attestation(env.clone(), None, 10)
+            .unwrap()
+            .digest
+    });
+    let digest_b = env.as_contract(&contract_id, || {
+        TrustBridgeContract::export_attestation(env.clone(), None, 10)
+            .unwrap()
+            .digest
     });
 
     assert_eq!(
@@ -129,7 +136,6 @@ fn test_digest_changes_when_page_content_changes() {
             .digest
     });
 
-    env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::register(
             env.clone(),
@@ -186,7 +192,6 @@ fn test_digest_stable_per_page_under_pagination() {
         (page.page.next_cursor, page.digest)
     });
 
-    env.mock_all_auths();
     let digest_page1_b = env.as_contract(&contract_id, || {
         TrustBridgeContract::export_attestation(env.clone(), None, 3)
             .unwrap()
