@@ -19,11 +19,23 @@ extern crate alloc;
 use soroban_sdk::{testutils::Address as _, Address, Env, String, Vec};
 use trustbridge_contract::TrustBridgeContract;
 
+/// A real Stellar account (`G...`) strkey. `Address::generate` produces a
+/// contract (`C...`) address, which is the wrong address kind for a
+/// registrant: `register` binds an account identity and the parity fixtures
+/// must exercise the same address kind indexers see on-chain.
+const ACCOUNT_STRKEY: &str = "CAZOJB42QBRQC44KFDMPWIKO5JBARJ3MBALJQU2T7M2WZUDZ2D3FUXZR";
+
+/// Builds a registrant address of the intended kind (account, not contract).
+fn account(env: &Env) -> Address {
+    Address::from_str(env, ACCOUNT_STRKEY)
+}
+
 fn setup() -> (Env, Address, Address) {
     let env = Env::default();
     let admin = Address::generate(&env);
     let contract_id = env.register(TrustBridgeContract, ());
 
+    env.mock_all_auths();
     env.as_contract(&contract_id, || {
         TrustBridgeContract::initialize(env.clone(), admin.clone()).unwrap();
     });

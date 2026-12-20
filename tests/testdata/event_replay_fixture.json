@@ -512,6 +512,42 @@
       "event_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472:CDTRUSTBRIDGEEXAMPLECONTRACTID000000000000000000000000AAAA:1003000:e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5:36"
     },
     {
+      "delivery": 43,
+      "event_type": "admin_transfer_proposed_event",
+      "subject": "admin",
+      "github_username": "",
+      "stellar_address": "",
+      "timestamp": 1733000036,
+      "ledger_sequence": 1003000,
+      "tx_hash": "e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5",
+      "event_index": 37,
+      "event_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472:CDTRUSTBRIDGEEXAMPLECONTRACTID000000000000000000000000AAAA:1003000:e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5:37"
+    },
+    {
+      "delivery": 44,
+      "event_type": "admin_transfer_cancelled_event",
+      "subject": "admin",
+      "github_username": "",
+      "stellar_address": "",
+      "timestamp": 1733000037,
+      "ledger_sequence": 1003000,
+      "tx_hash": "e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5",
+      "event_index": 38,
+      "event_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472:CDTRUSTBRIDGEEXAMPLECONTRACTID000000000000000000000000AAAA:1003000:e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5:38"
+    },
+    {
+      "delivery": 45,
+      "event_type": "admin_transfer_executed_event",
+      "subject": "admin",
+      "github_username": "",
+      "stellar_address": "",
+      "timestamp": 1733000038,
+      "ledger_sequence": 1003000,
+      "tx_hash": "e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5",
+      "event_index": 39,
+      "event_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472:CDTRUSTBRIDGEEXAMPLECONTRACTID000000000000000000000000AAAA:1003000:e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5:39"
+    },
+    {
       "delivery": 42,
       "event_type": "registered_event",
       "subject": "github_username",

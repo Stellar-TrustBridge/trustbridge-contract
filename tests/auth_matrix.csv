@@ -20,6 +20,9 @@ set_cooldown,admin,
 set_attestation_required,admin,
 set_attestation_required,random,NotAuthorized
 get_attestation_required,random,
+get_attestation,random,
+set_audit_config,admin,
+set_audit_config,random,NotAuthorized
 get_pending_reverify,none,
 get_pending_reverify,random,
 get_pending_reverify,user,

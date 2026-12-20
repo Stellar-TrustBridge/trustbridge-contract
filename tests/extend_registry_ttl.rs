@@ -438,13 +438,11 @@ fn test_extend_registry_ttl_preserves_pending_reverify_key() {
         env.storage().persistent().set(&key, &true);
     });
 
-    assert!(TrustBridgeContract::get_pending_reverify(
-        env.clone(),
-        0,
-        100
-    )
-    .unwrap()
-    .contains(&s(&env, "alice")));
+    env.as_contract(&contract_id, || {
+        assert!(TrustBridgeContract::get_pending_reverify(env.clone(), 0, 100)
+            .unwrap()
+            .contains(&s(&env, "alice")));
+    });
 
     env.as_contract(&contract_id, || {
         let usernames = Vec::from_array(&env, [s(&env, "alice")]);
@@ -725,6 +723,7 @@ fn test_extend_registry_ttl_succeeds_while_paused() {
 
     env.mock_all_auths();
     env.as_contract(&contract_id, || {
+        // 1 == PauseReason::Maintenance (see src/storage.rs)
         TrustBridgeContract::pause(env.clone(), 1).unwrap();
         assert!(TrustBridgeContract::is_paused(env.clone()));
     });
@@ -745,7 +744,8 @@ fn test_extend_registry_ttl_succeeds_while_paused() {
     // unaffected by the TTL call (no accidental state coupling).
     env.as_contract(&contract_id, || {
         assert!(TrustBridgeContract::is_paused(env.clone()));
-        TrustBridgeContract::set_paused(env.clone(), false, 0).unwrap();
+        // 4 == PauseReason::Unpause (see src/storage.rs)
+        TrustBridgeContract::set_paused(env.clone(), false, 4).unwrap();
         assert!(!TrustBridgeContract::is_paused(env.clone()));
     });
     let _ = admin;

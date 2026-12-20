@@ -16,8 +16,10 @@
 
 #![cfg(test)]
 
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
-use soroban_sdk::{Address, BytesN, Env, String, Symbol, TryFromVal};
+use soroban_sdk::testutils::{
+    Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
+};
+use soroban_sdk::{Address, BytesN, Env, IntoVal, String, Symbol, TryFromVal};
 
 use trustbridge_contract::{
     AuditEventType, ContractError, Role, TrustBridgeContract, LAST_UPG_KEY, MAX_UPGRADE_SIGNERS,
@@ -47,6 +49,32 @@ fn setup() -> (Env, Address, Address, Address, Address) {
 /// Helper: a 32-byte WASM hash filled with `byte` (a stand-in for a real hash).
 fn hash(env: &Env, byte: u8) -> BytesN<32> {
     BytesN::from_array(env, &[byte; 32])
+}
+
+/// Helper: mock **only** `signer`'s authorization for a single invocation of
+/// `fn_name` on `contract_id` with `args`.
+///
+/// `env.mock_all_auths()` records one auth entry per address and the host
+/// rejects a second `require_auth` for the same address with
+/// `HostError: Error(Auth, ExistingValue)`. Each approval in the multisig flow
+/// must therefore be its own authorized invocation, signed by exactly the
+/// approver that is being exercised.
+fn mock_signer_auth<T: IntoVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    contract_id: &Address,
+    signer: &Address,
+    fn_name: &str,
+    args: T,
+) {
+    env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &MockAuthInvoke {
+            contract: contract_id,
+            fn_name,
+            args: args.into_val(env),
+            sub_invokes: &[],
+        },
+    }]);
 }
 
 // ── Threshold configuration ───────────────────────────────────────────────────
