@@ -20,9 +20,7 @@ mod version;
 
 pub use audit::{AuditConfig, AuditEventType, AuditLogEntry, AuditStats};
 pub use batch::{BatchConfig, BatchOperationResult, BatchSummary, MAX_WRITE_BATCH};
-pub use domain::{
-    EventDomain, EMERGENCY_DOMAIN_TOPIC, EVENT_DOMAIN_VERSION,
-};
+pub use domain::{EventDomain, EMERGENCY_DOMAIN_TOPIC, EVENT_DOMAIN_VERSION};
 pub use error::{ContractError, ErrorCategory};
 pub use events::{
     AdminTransferCancelledEvent,
@@ -88,13 +86,11 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, String, Symbol, 
 
 use crate::storage::{
     add_to_index, add_verifier as storage_add_verifier, build_record_proof,
-    clear_admin_transfer as storage_clear_admin_transfer,
-    get_admin_transfer as storage_get_admin_transfer,
-    set_admin_transfer as storage_set_admin_transfer,
-    set_admin,
-    bump_ever_verified_count, charge_verify_rate, clear_pending_reverify, get_admin,
-    get_audit_config as storage_get_audit_config, get_audit_logs, get_audit_stats, get_challenge,
-    get_cooldown as storage_get_cooldown, get_count, get_emergency_pause, get_emergency_pause_ts,
+    bump_ever_verified_count, charge_verify_rate,
+    clear_admin_transfer as storage_clear_admin_transfer, clear_pending_reverify, get_admin,
+    get_admin_transfer as storage_get_admin_transfer, get_audit_config as storage_get_audit_config,
+    get_audit_logs, get_audit_stats, get_challenge, get_cooldown as storage_get_cooldown,
+    get_count, get_emergency_pause, get_emergency_pause_ts,
     get_ever_verified_count as storage_get_ever_verified_count,
     get_guardian as storage_get_guardian, get_index,
     get_last_event_ledger as storage_get_last_event_ledger, get_last_upgrade,
@@ -114,7 +110,8 @@ use crate::storage::{
     remove_guardian as storage_remove_guardian, remove_pending_role, remove_pending_rotation,
     remove_record, remove_role as storage_remove_role, remove_verifier as storage_remove_verifier,
     remove_wasm_attestation, require_initialized, require_not_paused, require_role_not_expired,
-    run_migration_steps, set_audit_config as storage_set_audit_config, set_challenge,
+    run_migration_steps, set_admin, set_admin_transfer as storage_set_admin_transfer,
+    set_audit_config as storage_set_audit_config, set_challenge,
     set_cooldown as storage_set_cooldown, set_count, set_emergency_pause, set_emergency_pause_ts,
     set_ever_verified_count, set_guardian_address, set_last_action, set_last_event_ledger,
     set_last_upgrade, set_network_id, set_paused as set_paused_state, set_pending_reverify,
@@ -1710,7 +1707,8 @@ impl TrustBridgeContract {
         }
 
         let now = env.ledger().timestamp();
-        if let Some(entry) = crate::staged_wasm::get_staged_wasm(&env) {
+        let staged = crate::staged_wasm::get_staged_wasm(&env);
+        if let Some(entry) = staged.clone() {
             crate::staged_wasm::clear_staged_wasm(&env);
             crate::events::StagedWasmClearedEvent {
                 wasm_hash: entry.wasm_hash,
@@ -1719,6 +1717,10 @@ impl TrustBridgeContract {
             }
             .publish(&env);
         }
+
+        // Clearing a staged upgrade also removes any pending attestation so a
+        // leftover attestation cannot approve a different WASM staged later.
+        remove_wasm_attestation(&env);
 
         Ok(())
     }
@@ -1990,6 +1992,9 @@ impl TrustBridgeContract {
 
         // Clear the staged slot if present (no error if absent).
         crate::staged_wasm::clear_staged_wasm(&env);
+        // A successful upgrade must not leave a stale attestation behind for a
+        // different future WASM (Issue #1006).
+        remove_wasm_attestation(&env);
 
         env.deployer()
             .update_current_contract_wasm(proposal.wasm_hash.clone());
@@ -4569,6 +4574,8 @@ impl TrustBridgeContract {
             paused: storage_is_paused(&env),
             admin_set: crate::storage::has_admin(&env),
             index_gen: crate::storage::get_index_generation(&env),
+            emergency_paused: get_emergency_pause(&env),
+            emergency_pause_ts: get_emergency_pause_ts(&env),
         }
     }
 
@@ -5033,6 +5040,11 @@ impl TrustBridgeContract {
 extern crate alloc;
 #[cfg(test)]
 extern crate std;
+
+#[cfg(test)]
+mod attestation_cleanup_tests;
+#[cfg(test)]
+mod verified_at_tests;
 
 #[cfg(test)]
 mod test {
@@ -7259,18 +7271,14 @@ mod test {
                 other.clone(),
             )
             .unwrap();
-            TrustBridgeContract::pause(env.clone(), PauseReason::SecurityIncident as u32)
-                .unwrap();
+            TrustBridgeContract::pause(env.clone(), PauseReason::SecurityIncident as u32).unwrap();
         });
 
         env.as_contract(&contract_id, || {
             assert!(TrustBridgeContract::is_paused(env.clone()));
             assert!(
-                TrustBridgeContract::get_pending_rotation(
-                    env.clone(),
-                    username(&env, "octocat")
-                )
-                .is_some(),
+                TrustBridgeContract::get_pending_rotation(env.clone(), username(&env, "octocat"))
+                    .is_some(),
                 "pause must not erase or hide an existing pending rotation"
             );
             assert_eq!(
@@ -7302,11 +7310,8 @@ mod test {
 
         env.as_contract(&contract_id, || {
             assert!(
-                TrustBridgeContract::get_pending_rotation(
-                    env.clone(),
-                    username(&env, "octocat")
-                )
-                .is_none(),
+                TrustBridgeContract::get_pending_rotation(env.clone(), username(&env, "octocat"))
+                    .is_none(),
                 "the holder must be able to cancel while paused"
             );
             assert_eq!(

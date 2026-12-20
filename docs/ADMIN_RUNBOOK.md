@@ -215,6 +215,13 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account guardian --network 
 - **Auth:** admin **or** the designated guardian. `--caller` must match the
   signing identity. Emits `EmergencyPausedEvent`; idempotent.
 
+- **Timestamp semantics (Issue #1005):** `emergency_pause_timestamp` is set on
+  the first activation and is not overwritten by an idempotent re-activation
+  while already paused. `clear_emergency_pause` clears the active flag but
+  retains the last activation timestamp for audit/reconciliation; the next
+  activation after a clear records a new timestamp. The timestamp/flag are also
+  exposed by `get_health_probes` (`emergency_paused`, `emergency_pause_ts`).
+
 #### `clear_emergency_pause` — lift the circuit breaker
 
 ```bash
@@ -545,8 +552,10 @@ non-admin `clear_staged` attempt fails with `NotAuthorized` and, under the
 default audit config, records an `UnauthorizedAttempt` entry with details
 `"clear_staged"`; the staged hash is not cleared (Issue #812).
 `clear_staged` is idempotent and does not emit a clearing event for an
-already-empty slot. These are separate calls, not a
-`commit_staged_wasm` operation. The upgrade itself follows the
+already-empty slot. It also removes any pending WASM attestation so a
+cancelled/stale attestation cannot approve a different WASM staged later
+(Issue #1006); removing an absent attestation is a no-op. These are separate
+calls, not a `commit_staged_wasm` operation. The upgrade itself follows the
 [upgrade and attestation](#upgrade--attestation-recipes) or
 [multisig upgrade](#multisig-upgrade-flow-issue-301) recipe.
 
@@ -631,6 +640,7 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
 ```
 
 - **Auth:** admin only. No-op if none pending. Read state with `-- get_attestation`.
+- Successful upgrades also consume/remove the attestation automatically; `clear_staged` removes it on cancel. After cleanup, a required-attestation policy will reject upgrades until a fresh attestation is recorded.
 
 #### `upgrade` — swap the executable
 
@@ -881,9 +891,13 @@ that a page matches its included root, not who supplied that root. Other
 fields such as `registered_at` are not part of the Merkle leaf and are not
 authenticated by this check.
 
-#### `scripts/payout_allowlist.sh` — verified-only payout CSV (Issue #285)
+#### `scripts/payout_allowlist.sh` — verified-only payout CSV (Issue #285 / #1008)
 
 ```bash
+# Preferred (Makefile refuses empty NETWORK/CONTRACT_ID):
+make payout-allowlist NETWORK=testnet CONTRACT_ID=C... [SOURCE=default] [EXPORT_FILE=allowlist.csv]
+
+# Direct script (same behavior):
 CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" \
   ./scripts/payout_allowlist.sh [--output allowlist.csv] \
   [--include-unverified] [--include-bots]
@@ -891,7 +905,7 @@ CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" \
 
 - Pages the **unauthenticated** `get_public_paginated` read — no admin key;
   `SOURCE` can be any funded identity (defaults to `default`).
-- Writes `payout-allowlist-<network>.csv` with columns
+- Writes `payout-allowlist-<network>.csv` (or `OUTPUT_FILE`/`--output`) with columns
   `github_username,payout_address,stellar_address,verified,registered_at`
   (`payout_address` falls back to `stellar_address` when unset).
 - **Verified-only by default:** unverified registrations and records flagged
@@ -899,6 +913,13 @@ CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" \
   with `--include-unverified` / `--include-bots`.
 - Read-only; pagination completeness is enforced (a stalled cursor aborts).
   Payment submission is out of scope.
+
+**Treasury review checklist (before handoff):**
+- [ ] Confirm `NETWORK` and `CONTRACT_ID` match the intended deployment (no empty args; Makefile fails closed).
+- [ ] Re-run export on a trusted machine and confirm row count matches `get_stats()`/expected recipients.
+- [ ] Spot-check a sample of rows: `verified=true`, expected `payout_address` (or fallback `stellar_address`) is a valid `G...` address.
+- [ ] Confirm no bot/squatter rows are present (default excludes `is_bot` and unverified; only include them with explicit sign-off).
+- [ ] Keep the generated CSV + command + timestamp in the payout ticket for audit; do not treat a stale file as current state.
 
 ---
 

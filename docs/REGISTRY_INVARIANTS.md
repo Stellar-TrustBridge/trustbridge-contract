@@ -173,6 +173,27 @@ an address-change re-register), `verify`, `revoke_verification`, `remove`,
 a re-verify cycle, and the empty registry — so the two counters cannot drift
 apart silently. See [ABI.md#get_verified_count---u32](ABI.md#get_verified_count---u32).
 
+### Verification timestamp lifecycle (Issue #1007)
+
+`VERIFIED_AT_KEY` records the ledger timestamp of the last successful
+`verify()` (`mark_verified` writes it). The timestamp is part of expiry
+correctness (`is_verification_expired` compares `now >= verified_at + expires_in`):
+
+- **Set on verify / re-verify:** every successful `verify()` stores the current
+  ledger timestamp, so a re-verify after expiry resets the clock from the new
+  verification time (not the stale one).
+- **Cleared on revoke:** `revoke_verification` removes `verified_at` alongside
+  clearing `verified`, so a revoked (or revoked-after-expiry) record cannot keep
+  a stale timestamp that would make a future verification look older than it is.
+- **Never older than registration:** `verify()` records `env.ledger().timestamp()`
+  at the time of verification; callers must not persist a verification timestamp
+  earlier than the record's `registered_at`.
+
+Regression coverage: `src/verified_at_tests.rs` asserts revoke clears the
+timestamp, re-verify writes a fresh timestamp, expiry is computed from the new
+value, and failure paths (`NotVerified` revoke / `NotRegistered` verify) leave
+no timestamp behind.
+
 ### Verification carry-over rule
 
 Re-registering an existing username keeps `verified == true` **only** when the
