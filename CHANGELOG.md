@@ -36,6 +36,7 @@ compatible corrections.
 - Added new error codes `VerifierAllowlistFull` (31), `VerifierNotAllowlisted` (32), `VerifierExpiryInPast` (33), `NoPendingRoleGrant` (34), `RoleGrantNotReady` (35), `ProvenanceMissing` (36), and `ProvenanceMismatch` (37).
 - **`docs/ABI.md` AuditConfig section**: corrected field list to match `src/audit.rs` exactly. Previous docs listed non-existent fields (`retention_epochs`, `max_events_per_epoch`, `require_actor`); actual fields are `enabled`, `max_events`, `log_unauthorized`. Added `AuditEventType` code table and entry-point reference (Issue #412).
 - **`scripts/event_indexer.sh`**: added `audit_config_changed_event|audit_config_changed|audit` row to `TOPIC_TABLE` so the indexer classifies the new event instead of labelling it `unknown`.
+- **`scripts/check_version_parity.sh`**: added `scripts/test_check_version_parity.sh` (`make version-parity-test`) covering all-equal, Cargo-only bump, lib-only bump, missing changelog heading and pre-release suffix cases with exact message and exit-code assertions. The script now honours `VERSION_PARITY_ROOT` so tests can point it at fixture copies (Issue #1052).
 
 ## [1.0.0] - 2026-08-28
 
