@@ -6,9 +6,12 @@
 # release cannot ship with a stale on-chain version.
 #
 # Usage: ./scripts/check_version_parity.sh
+#
+# VERSION_PARITY_ROOT overrides the repository root (used by
+# scripts/test_check_version_parity.sh to point the check at fixture copies).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="${VERSION_PARITY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$ROOT"
 
 PKG_VERSION="$(awk '
