@@ -427,6 +427,63 @@ fn generate_xdr_fixtures() {
         );
     }
 
+    // Issue #1067: verification and bot-status event payloads.
+    // Deterministic synthetic host events, same pattern as Issue #599 above.
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            BotStatusChangedEvent, EventDomain, VerificationConfiguredEvent,
+            VerificationRevokedEvent, VerifiedEvent,
+        };
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        VerifiedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_020,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        VerificationRevokedEvent {
+            github_username: s(&env, "octocat"),
+            stellar_address: user.clone(),
+            timestamp: 1_700_000_021,
+            reason_code: 2,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        VerificationConfiguredEvent {
+            admin: admin.clone(),
+            attestation: Symbol::new(&env, "github"),
+            expires_in: 2_592_000,
+            threshold: 2,
+            timestamp: 1_700_000_022,
+        }
+        .publish(&env);
+        BotStatusChangedEvent {
+            github_username: s(&env, "octocat"),
+            is_bot: true,
+            actor: admin.clone(),
+            timestamp: 1_700_000_023,
+            domain,
+        }
+        .publish(&env);
+    });
+
+    for (name, kind, timestamp) in [
+        ("verified_event", "verified", 1_700_000_020u64),
+        ("verification_revoked_event", "verification_revoked", 1_700_000_021),
+        ("verification_configured_event", "verification_configured", 1_700_000_022),
+        ("bot_status_changed_event", "bot_status_changed", 1_700_000_023),
+    ] {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
     println!();
     println!(
         "Paste each block above into the corresponding file under ts-differential-tests/fixtures/"

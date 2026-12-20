@@ -61,6 +61,11 @@ const eventFixtureNames = [
   'emergency_paused_event',
   'emergency_cleared_event',
   'guardian_changed_event',
+  // Issue #1067: verification and bot-status lifecycle events.
+  'verified_event',
+  'verification_revoked_event',
+  'verification_configured_event',
+  'bot_status_changed_event',
 ];
 
 function decodeEventData(base64) {
@@ -109,9 +114,25 @@ for (const name of eventFixtureNames) {
       assert.equal(fields.domain, 'scvMap');
       if (name !== 'emergency_cleared_event') assert.equal(fields.reason_code, 'scvU32');
       else assert.equal(fields.reason_code, undefined);
-    } else if (name === 'guardian_changed_event') {
-      assert.equal(fields.guardian, undefined); // #[topic] field
-      assert.equal(fields.admin, 'scvAddress');
+    } else if (name === 'verified_event') {
+      assert.equal(fields.github_username, undefined); // #[topic] field
+      assert.equal(fields.stellar_address, 'scvAddress');
+      assert.equal(fields.domain, 'scvMap');
+    } else if (name === 'verification_revoked_event') {
+      assert.equal(fields.github_username, undefined); // #[topic] field
+      assert.equal(fields.stellar_address, 'scvAddress');
+      assert.equal(fields.reason_code, 'scvU32');
+      assert.equal(fields.domain, 'scvMap');
+    } else if (name === 'verification_configured_event') {
+      assert.equal(fields.admin, undefined); // #[topic] field
+      assert.equal(fields.attestation, 'scvSymbol');
+      assert.equal(fields.expires_in, 'scvU64');
+      assert.equal(fields.threshold, 'scvU32');
+    } else if (name === 'bot_status_changed_event') {
+      assert.equal(fields.github_username, undefined); // #[topic] field
+      assert.equal(fields.is_bot, 'scvBool');
+      assert.equal(fields.actor, 'scvAddress');
+      assert.equal(fields.domain, 'scvMap');
     } else {
       assert.equal(fields.proposal_id, undefined); // #[topic] field
       if (name === 'upgrade_approved_event' || name === 'upgrade_proposal_executed_event') {
