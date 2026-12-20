@@ -18,14 +18,15 @@
 //!
 //! 1. Create an `Env` that already has a specific network passphrase.
 //! 2. Initialize the contract on that env (stores its network_id).
-//! 3. Create a *second* env with a **different** network passphrase sharing the
-//!    same contract address.
-//! 4. Execute every mutating entrypoint on the second env and assert each one
-//!    returns `NetworkMismatch`.
+//! 3. Mutate the ledger `network_id` in place to a **different** value, so the
+//!    same contract state now executes on another network.
+//! 4. Execute every mutating entrypoint and assert each one returns
+//!    `NetworkMismatch`.
 //!
-//! Because the Soroban test host is in-process and every `Env` shares a
-//! backing storage for the same contract address, this accurately replicates
-//! deploying state across a network boundary.
+//! Two `Env` instances do **not** share storage in the Soroban test host, and
+//! `Env::register_at` is not a public testutils API — so the network boundary
+//! is crossed by rewriting `LedgerInfo::network_id` on the single `Env` rather
+//! than by registering the contract a second time on a second `Env`.
 //!
 //! # Validate command
 //!
@@ -83,13 +84,20 @@ fn sha256_passphrase(passphrase: &str) -> [u8; 32] {
     out
 }
 
-/// Sets up a contract initialized on `env_a` (one network) and returns the
-/// same contract_id reference so it can be called from `env_b` (another network).
+/// Sets up a contract initialized on one network and returns the same `Env`
+/// with its ledger `network_id` switched to a *different* network, so every
+/// subsequent call executes against state tagged for another network.
+///
+/// The Soroban test host does not share storage between two `Env` instances,
+/// and `Env::register_at` is not a public testutils API — so the cross-network
+/// boundary is simulated by mutating the ledger `network_id` in place, the
+/// same way `tests/contract_error_codes.rs` and `tests/abi_entrypoints_golden.rs`
+/// do. `env_a` and `env_b` are the same `Env` value (cloned), kept as two
+/// bindings so the existing call sites read unchanged.
 ///
 /// Returns `(env_a, env_b, admin, user, contract_id)`.
 fn setup_cross_network() -> (Env, Env, Address, Address, Address) {
     let env_a = env_with_passphrase("Network-A");
-    let env_b = env_with_passphrase("Network-B");
 
     let admin = Address::generate(&env_a);
     let user = Address::generate(&env_a);
@@ -101,8 +109,12 @@ fn setup_cross_network() -> (Env, Env, Address, Address, Address) {
         TrustBridgeContract::initialize(env_a.clone(), admin.clone()).unwrap();
     });
 
-    // Register the *same* contract address on env_b (shared backing store).
-    let _ = env_b.register_at(&contract_id, TrustBridgeContract, ());
+    // Move the same ledger state onto a different network: the recorded
+    // network tag now differs from `env.ledger().network_id()`.
+    let env_b = env_a.clone();
+    env_b
+        .ledger()
+        .with_mut(|li| li.network_id = sha256_passphrase("Network-B"));
 
     (env_a, env_b, admin, user, contract_id)
 }
