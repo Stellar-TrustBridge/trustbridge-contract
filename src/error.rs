@@ -62,7 +62,7 @@ use soroban_sdk::contracterror;
 /// | 3 | `NotAuthorized` | `remove`, `verify`, `revoke_verification`, role functions |
 /// | 4 | `NotRegistered` | `remove`, `verify`, `revoke_verification` |
 /// | 5 | `AlreadyVerified` | `verify` |
-/// | 6 | `NotVerified` | `revoke_verification` |
+/// | 6 | `NotVerified` | `revoke_verification`, `get_address_if_verified` (unverified or expired) |
 /// | 7 | `Paused` | any state-mutating call while paused |
 /// | 8 | `CooldownActive` | `upgrade`, `register` |
 /// | 9 | `InvalidVersion` | `migrate` |

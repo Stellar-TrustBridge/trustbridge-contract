@@ -3195,9 +3195,14 @@ impl TrustBridgeContract {
     ///
     /// | State | Result |
     /// |-------|--------|
-    /// | Username registered **and** `verified == true` | `Ok(ContributorRecord)` |
+    /// | Username registered **and** `verified == true` **and** not expired | `Ok(ContributorRecord)` |
     /// | Username registered but `verified == false` | `Err(ContractError::NotVerified)` (code 6) |
+    /// | Username verified but the `config_verification` window has lapsed (`now >= verified_at + expires_in`) | `Err(ContractError::NotVerified)` (code 6) |
     /// | Username never registered / removed | `Err(ContractError::NotRegistered)` (code 4) |
+    ///
+    /// Expiry is the same lazy check [`Self::is_verification_active`] applies
+    /// (Issues #218, #1080): with no verification config, or `expires_in == 0`,
+    /// a verified record never expires.
     ///
     /// Read-only; no auth required; works while the contract is paused — the same
     /// contract-call semantics as [`Self::get_address`], which is left unchanged
@@ -3215,13 +3220,22 @@ impl TrustBridgeContract {
     /// # Errors
     ///
     /// - [`ContractError::NotRegistered`] if `github_username` has no record.
-    /// - [`ContractError::NotVerified`] if the record exists but is not verified.
+    /// - [`ContractError::NotVerified`] if the record exists but is not verified,
+    ///   or its verification has expired.
     pub fn get_address_if_verified(
         env: Env,
         github_username: String,
     ) -> Result<ContributorRecord, ContractError> {
         match get_record(&env, &github_username) {
-            Some(record) if record.verified => Ok(record),
+            // Issue #1080: an expired verification (Issue #218) must stop
+            // paying out, so the effective, expiry-aware status gates this
+            // read — the same check `is_verification_active` uses.
+            Some(record)
+                if record.verified
+                    && !crate::storage::is_verification_expired(&env, &github_username) =>
+            {
+                Ok(record)
+            }
             Some(_) => Err(ContractError::NotVerified),
             None => Err(ContractError::NotRegistered),
         }

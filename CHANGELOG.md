@@ -29,6 +29,7 @@ compatible corrections.
 
 ### Changed
 
+- `get_address_if_verified` now returns `NotVerified` (code 6) once a verification's `config_verification` window has lapsed (`now >= verified_at + expires_in`), matching `is_verification_active`, so expired verifications stop resolving a payout address. Signature unchanged; deployments without a verification config, or with `expires_in == 0`, behave as before (Issue #1080).
 - Reconciled duplicate attestation-required getters (Issue #972): `get_attestation_required()` is the canonical read; `is_attestation_required()` remains as a deprecated backward-compatible alias returning the same value. No ABI surface or behaviour change; `docs/abi.json` and the public-entrypoint golden are unchanged.
 - Documented the `set_bot_status` auth policy consistently as admin-or-registrant across `tests/auth_matrix.csv`, `docs/ABI.md` and `docs/ADMIN_RUNBOOK.md` (the runbook previously said admin only). No contract behaviour change.
 - Fixed `calculate_verification_percentage` and `BatchSummary::new` rounding at boundary and fractional values (0%, 100%, 1/3, 2/3) to use standard round-half-up semantics.

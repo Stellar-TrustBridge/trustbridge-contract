@@ -968,9 +968,16 @@ unchanged; this is a versioned sibling read with stricter semantics.
 
 | Registry state | Result |
 |---|---|
-| Registered **and** `verified == true` | `Ok(ContributorRecord)` |
+| Registered **and** `verified == true` **and** not expired | `Ok(ContributorRecord)` |
 | Registered but `verified == false` | `Err(NotVerified)` — code `6` |
+| Verified, but the `config_verification` window has lapsed (`now >= verified_at + expires_in`) | `Err(NotVerified)` — code `6` |
 | Never registered / removed | `Err(NotRegistered)` — code `4` |
+
+Expiry uses the same lazy rule as `is_verification_active` (Issues #218,
+#1080): with no verification config, or `expires_in == 0`, a verified record
+never expires. The raw `verified` flag returned by `get_address` is not
+cleared when the window lapses, so payout resolvers must use this read (or
+`is_verification_active`), never `get_address(..).verified`.
 
 ```bash
 stellar contract invoke --id $ID --source deployer --network testnet \
@@ -988,7 +995,8 @@ stellar contract invoke --id $ID --source deployer --network testnet \
    registry is frozen, gate the job on `is_paused()` separately.
 
 Contract-side behaviour is pinned by `test_verified_only_lookup_*` in
-`src/lib.rs`.
+`src/lib.rs`; expiry through the generated contract client is pinned by
+`tests/verification_expiry.rs` (Issue #1080).
 
 ---
 

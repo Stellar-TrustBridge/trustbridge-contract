@@ -33,24 +33,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-exec python3 "$ROOT/scripts/export_registry.py" "$@"
-
-NETWORK="${NETWORK:-testnet}"
-SOURCE="${SOURCE:-}"
-CONTRACT_ID="${CONTRACT_ID:-}"
-OUTPUT_FILE="${OUTPUT_FILE:-registry-export-${NETWORK}.json}"
-PAGE_LIMIT="${PAGE_LIMIT:-100}"
+# This wrapper is the operator entry point; scripts/export_registry.py is the
+# single export implementation, so the shell and Python paths cannot drift
+# into two different backups (Issue #1088). The wrapper only runs the
+# documented preflight checks (docs/DEPLOYMENT.md#registry-export--import)
+# before handing off. CONTRACT_ID / SOURCE validation stays in the Python
+# exporter so `--contract` / `--source` flags keep working.
 STELLAR="${STELLAR:-stellar}"
 
-if [[ -z "$CONTRACT_ID" ]]; then
-  echo "ERROR: CONTRACT_ID must be set to the deployed contract ID (C...)." >&2
-  echo "Example: CONTRACT_ID=C... SOURCE=admin NETWORK=testnet ./scripts/export_registry.sh" >&2
-  exit 1
-fi
-
-if [[ -z "$SOURCE" ]]; then
-  echo "ERROR: SOURCE must be set to the Stellar CLI identity of the contract admin." >&2
-  echo "get_registered_paginated is admin-gated; SOURCE must sign as the registered admin address." >&2
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "ERROR: python3 is required to run the registry exporter (scripts/export_registry.py)." >&2
   exit 1
 fi
 
@@ -59,65 +51,12 @@ if ! command -v "$STELLAR" >/dev/null 2>&1; then
   exit 1
 fi
 
+# jq is part of the documented export toolchain: the written file is checked
+# with `make check-export-layout` and consumed by validate_registry.sh, both
+# of which need jq. Fail before any RPC call rather than after a full export.
 if ! command -v jq >/dev/null 2>&1; then
-  echo "ERROR: jq is required to assemble the export JSON." >&2
+  echo "ERROR: jq is required to verify and validate the export JSON (install jq, then re-run)." >&2
   exit 1
 fi
 
-echo "==> Exporting registry from ${CONTRACT_ID} (${NETWORK})" >&2
-
-tmp_records="$(mktemp)"
-trap 'rm -f "$tmp_records"' EXIT
-
-cursor=0
-# Bounds the loop against a stalled cursor (e.g. an RPC hiccup echoing the same
-# page) instead of spinning forever on untrusted network responses.
-max_iterations=100000
-iteration=0
-
-while :; do
-  iteration=$((iteration + 1))
-  if [[ "$iteration" -gt "$max_iterations" ]]; then
-    echo "ERROR: exceeded ${max_iterations} pages without exhausting the index; aborting." >&2
-    exit 1
-  fi
-
-  page="$("$STELLAR" contract invoke \
-    --id "$CONTRACT_ID" \
-    --source-account "$SOURCE" \
-    --network "$NETWORK" \
-    -- get_registered_paginated --cursor "$cursor" --limit "$PAGE_LIMIT")"
-
-  # get_registered_paginated returns:
-  #   { "records": [[username, {stellar_address, registered_at, verified}], ...],
-  #     "next_cursor": <u32> | null, "total": <u32>, "has_more": bool }
-  jq -c '.records[] | {
-      github_username: .[0],
-      stellar_address: .[1].stellar_address,
-      verified: .[1].verified,
-      registered_at: .[1].registered_at
-    }' <<<"$page" >> "$tmp_records"
-
-  has_more="$(jq -r '.has_more' <<<"$page")"
-  next_cursor="$(jq -r '.next_cursor' <<<"$page")"
-
-  if [[ "$has_more" != "true" || "$next_cursor" == "null" ]]; then
-    break
-  fi
-  cursor="$next_cursor"
-done
-
-jq -s \
-  --arg contract_id "$CONTRACT_ID" \
-  --arg network "$NETWORK" \
-  --arg exported_at "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
-  '{
-    schema_version: 1,
-    contract_id: $contract_id,
-    network: $network,
-    exported_at: $exported_at,
-    count: length,
-    records: .
-  }' "$tmp_records" > "$OUTPUT_FILE"
-
-echo "==> Wrote $(jq '.count' "$OUTPUT_FILE") record(s) to ${OUTPUT_FILE}" >&2
+exec python3 "$ROOT/scripts/export_registry.py" "$@"

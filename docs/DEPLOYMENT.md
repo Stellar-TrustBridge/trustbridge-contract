@@ -589,7 +589,26 @@ make export-registry CONTRACT_ID=$CONTRACT_ID SOURCE=admin
 ```
 
 The script fails with a clear error and a non-zero exit code if `CONTRACT_ID`,
-`SOURCE`, the Stellar CLI, or `jq` are missing.
+`SOURCE`, the Stellar CLI, `python3`, or `jq` are missing. `export_registry.sh`
+is a thin wrapper: it runs those preflight checks (before any RPC call) and
+then hands off to `scripts/export_registry.py`, the single export
+implementation, so the shell and Python entry points always write the same
+document for the same on-chain data. An RPC failure on any page exits
+non-zero and leaves no partial or temp file behind.
+
+Offline coverage (stub Stellar CLI serving fixed pages; no network, signer,
+or credentials; needs `python3` and `jq`):
+
+```bash
+make test-export-registry-sh
+# ok - multi-page export
+# ok - output identical to export_registry.py
+# ok - empty registry
+# ok - RPC error mid-export leaves no partial file
+# ok - jq missing produces a clear error
+# ok - Stellar CLI missing produces a clear error
+# PASS: export_registry.sh offline tests
+```
 
 **Output schema** (stable field names for dashboard/indexer consumers): the
 field order and integer widths are pinned as a v1 snapshot in

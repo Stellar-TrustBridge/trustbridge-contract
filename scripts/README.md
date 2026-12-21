@@ -40,6 +40,58 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_deploy.sh` | Offline tests for `deploy.sh` network guards, mainnet confirmation, missing inputs, strict WASM pin, and contract ID output (Issue #1048). |
 | `storage_rent_estimator.py` | Estimate on-chain storage entry counts from `docs/storage-rent-estimator.inputs.v1.json`; warns on `CHUNK_SIZE` drift vs `src/storage.rs` (Issue #290). |
 
+
+### Script inventory (Issue #1089)
+
+Every top-level `scripts/*.sh` and `scripts/*.py` must be listed in this file
+(by name, in backticks). Columns: **`make` target** (`—` means run the script
+directly), **tools** beyond `bash`/coreutils, **network** (`none`, `testnet`,
+`mainnet`; scripts that refuse mainnet say so), and **writes** (files or
+on-chain state the script changes; temp files removed on exit are noted).
+
+| Script | Purpose | `make` target | Tools | Network | Writes |
+|---|---|---|---|---|---|
+| `check_bench_regression.sh` | Compare `cargo test bench` output (stdin) against `ci/bench-samples.csv`; fails on a >15% regression or a hard CPU/memory cap breach. Exit 0 ok, 1 regression, 2 usage. | `bench-budget-ci` | `awk` (fed by `cargo`) | none | nothing |
+| `check_changelog_abi.sh` | Fail when a `docs/ABI.md` function signature changes since `BASE_REVISION` without a `CHANGELOG.md` entry. | `changelog-abi-check BASE_REVISION=<sha>` | `git` | none | nothing |
+| `check_export_layout.sh` | Read-only snapshot check of an export JSON's v1 field order, types, and integer widths. Exit 0 ok, 1 mismatch, 2 usage/tool error. | `check-export-layout FILE=<export.json>` | `jq` | none | nothing |
+| `check_docs_index.sh` | Fail when a `docs/*.md` file is not linked from `docs/README.md` (Issue #1091). Exit 0 ok, 1 unlinked doc, 2 usage error. | `docs-index-check` | `grep` | none | nothing |
+| `check_storage_keys.sh` | Fail if a `Symbol` key in `src/storage.rs` is missing from `docs/STORAGE_KEYS.md`. | `storage-keys-check` | `grep`, `sed` | none | nothing |
+| `check_version_parity.sh` | Fail unless `CONTRACT_VERSION` (`src/lib.rs`), `Cargo.toml`, and the top `CHANGELOG.md` heading agree. `VERSION_PARITY_ROOT` points it at fixtures. | `version-parity-check` | `awk` | none | nothing |
+| `check_scripts_readme.sh` | Fail when a top-level `scripts/*.sh` / `scripts/*.py` is not listed in this README. Exit 0 ok, 1 unlisted script, 2 usage error. | `scripts-readme-check` | `grep` | none | nothing |
+| `dr_test.sh` | Disaster-recovery rehearsal: export then validate a disposable instance (`CONTRACT_ID`, `SOURCE`, `ADMIN_SOURCE`; optional `EXPECTED_COUNT`). | `dr-test` | `stellar`, `python3`, `jq` | testnet / local (refuses mainnet) | temp export under `$TMPDIR`, removed on exit; no on-chain writes |
+| `payout_allowlist.sh` | Wrapper for `payout_allowlist.py` with env-var configuration (`CONTRACT_ID`, `NETWORK`, `OUTPUT_FILE`). | `payout-allowlist` | `stellar`, `python3` | testnet or mainnet (read-only calls) | CSV at `OUTPUT_FILE` (default `payout-allowlist-<network>.csv`) |
+| `payout_allowlist.py` | Read `get_public_paginated` and write the verified-only payout CSV; never calls a mutating entry point. | `payout-allowlist` | `stellar`, `python3` | testnet or mainnet (read-only calls) | CSV output file |
+| `check_subgraph_parity.py` | Check that every contract event topic has a Graph mapping or waiver and appears in the `docs/EVENT_INDEXING.md` topic table. | `subgraph-parity` | `python3` | none | nothing |
+| `generate_abi_json.py` | Generate `docs/abi.json` and the public-entrypoint golden from `docs/ABI.md`; `--check` only compares. | `abi` (writes), `abi-entrypoints-golden` (writes), `abi-check` (read-only) | `python3` | none | `docs/abi.json`, `tests/testdata/abi/public_entrypoints.golden.json` (not with `--check`) |
+| `test_check_bench_regression.sh` | Threshold-logic tests for `check_bench_regression.sh` (Issue #1049). | `bench-regression-test` | — | none | temp files only |
+| `test_check_event_topics_message.sh` | Pins the duplicate-topic failure message of `check_event_topics.sh` (Issue #794). | `event-topics-message-test` | — | none | temp files only |
+| `test_check_export_layout.sh` | Self-test for `check_export_layout.sh`: one matching layout and three failure shapes (Issue #1051). | — | `jq` | none | temp files only |
+| `test_check_version_parity.sh` | Tests `check_version_parity.sh` against fixture version files (Issue #1052). | `version-parity-test` | `awk` | none | temp files only |
+| `test_check_docs_index.sh` | Self-test for `check_docs_index.sh`: real index passes, unlinked doc, missing index, docs directory without docs. | `docs-index-check` | `grep` | none | temp files only |
+| `test_check_scripts_readme.sh` | Self-test for `check_scripts_readme.sh`: real repo passes, unlisted script, missing README, empty scripts directory. | `scripts-readme-check` | `grep` | none | temp files only |
+| `test_check_subgraph_parity.py` | Unit tests for `check_subgraph_parity.py` (Issue #1053). | — (`python3 scripts/test_check_subgraph_parity.py`) | `python3` | none | nothing |
+| `test_demo_e2e.sh` | Offline happy/failure tests for `demo_e2e.sh` with a stub Stellar CLI. | `test-demo-e2e` | — | none | temp files only |
+| `test_dr_test.sh` | Offline tests for `dr_test.sh`: happy path, mainnet refusal, export/validation failures, temp-file cleanup. | — (`bash scripts/test_dr_test.sh`) | `python3`, `jq` | none | temp files only |
+| `test_export_registry_sh.sh` | Offline tests for `export_registry.sh` with a stub Stellar CLI: multi-page, empty registry, mid-export RPC error, parity with `export_registry.py`, `jq` / CLI missing (Issue #1088). | `test-export-registry-sh` | `python3`, `jq` | none | temp files only |
+| `test_generate_abi_json.py` | Unit tests for `generate_abi_json.py`. | — (`python3 scripts/test_generate_abi_json.py`) | `python3` | none | nothing |
+| `test_make_help_storage_targets.sh` | Asserts `make help` lists every CI storage check target. | `storage-help-check` | `make` | none | nothing |
+| `test_payout_allowlist.sh` | Tests the `payout-allowlist` make wiring and its missing `CONTRACT_ID` / `NETWORK` refusals (Issue #1008). | — (`bash scripts/test_payout_allowlist.sh`) | `make`, `python3` | none | nothing |
+| `test_simulate_pause.sh` | Tests pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI. | `test-simulate-pause` | — | none | temp files only |
+| `test_storage_rent_estimator.sh` | Golden-output and invalid-input tests for `storage_rent_estimator.py`. | `storage-rent-estimator` (`storage-rent-estimator-golden` rewrites the golden) | `python3`, `git` | none | `scripts/testdata/storage-rent-estimator.golden.txt` only with `UPDATE_GOLDEN=1` |
+| `test_wasm_hash_pin.sh` | Tests `wasm-hash.pin` verification and `WASM_HASH_STRICT` modes against a mock WASM (Issue #759). | `wasm-hash-pin-test` | `make`, `sha256sum` | none | temp files only |
+
+Check this inventory locally (no network):
+
+```bash
+make scripts-readme-check
+# ok - real scripts/README.md lists every script
+# ok - unlisted script is reported
+# ok - missing README is a usage error
+# ok - empty scripts directory is a usage error
+# PASS: check_scripts_readme.sh self-test
+# OK: all 58 script(s) in scripts/ are listed in scripts/README.md
+```
+
 ---
 
 ## `demo_e2e.sh` — onboarding happy path
