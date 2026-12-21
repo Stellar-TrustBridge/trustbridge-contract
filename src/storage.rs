@@ -516,8 +516,12 @@ pub struct ExportAttestation {
     /// The page this attestation covers — identical to what
     /// `get_registered_paginated` would return for the same `cursor`/`limit`.
     pub page: ExportPage,
-    /// SHA-256 digest over `page`'s XDR encoding. See
-    /// [`build_export_digest`] for exactly what is hashed.
+    /// SHA-256 digest over `page`'s full XDR encoding. XDR encoding of a
+    /// `#[contracttype]` struct is deterministic for a given value, so two
+    /// calls against unchanged state always produce the same digest, and any
+    /// change to a single record, the total, or the pagination cursor changes
+    /// it. The exact byte layout is XDR, not part of this contract's public
+    /// surface; treat the digest as opaque and compare it byte for byte.
     pub digest: BytesN<32>,
     /// Contract schema version `(major, minor, patch)` as a flat `Vec<u32>`,
     /// read the same way `get_version` resolves it.
@@ -1159,20 +1163,21 @@ pub fn get_registered_paginated_internal(
 /// Bounded page of `(username, record)` pairs read only from the
 /// **persistent chunked index** — never the legacy flat index.
 ///
-/// Audit finding (DASHBOARD_SYNC.md dual-index audit): `get_registered_paginated_internal`
-/// above loads the *entire* flat index (`INDEX_KEY`, one `env.storage().instance()`
-/// entry) via `get_index` on every call, before slicing out the requested
-/// window. That instance-storage entry grows with the whole registry, so
-/// every paginated read pays a cost proportional to registry size — exactly
-/// what the chunked index (Issue #2) was introduced to avoid. `get_public_paginated`
-/// is unauthenticated and stays callable while the contract is paused, which
-/// makes it the path most exposed to that cost, so it reads from here instead:
-/// this function walks only the persistent chunks needed to cover
-/// `[offset, offset + limit)` and never deserializes the flat index.
+/// Audit finding (DASHBOARD_SYNC.md dual-index audit): the admin paginated
+/// read loads the *entire* flat index (`INDEX_KEY`, one
+/// `env.storage().instance()` entry) via `get_index` on every call, before
+/// slicing out the requested window. That instance-storage entry grows with
+/// the whole registry, so every paginated read pays a cost proportional to
+/// registry size — exactly what the chunked index (Issue #2) was introduced
+/// to avoid. `get_public_paginated` is unauthenticated and stays callable
+/// while the contract is paused, which makes it the path most exposed to that
+/// cost, so it reads from here instead: this function walks only the
+/// persistent chunks needed to cover `[offset, offset + limit)` and never
+/// deserializes the flat index.
 ///
 /// Uses the same opaque cursor encoding and the same index-generation
-/// invalidation as `get_registered_paginated_internal`, so a cursor issued by
-/// either path decodes here (see [`decode_cursor`]).
+/// invalidation as the admin paginated read, so a cursor issued by either
+/// path decodes here (see [`decode_cursor`]).
 ///
 /// # Errors
 ///

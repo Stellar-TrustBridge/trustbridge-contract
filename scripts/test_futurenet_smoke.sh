@@ -7,6 +7,7 @@
 #      `get_stats`, and `has_record` in order.
 #   3. Failure path 1: missing `ADMIN` when `DRY_RUN=false` fails non-zero.
 #   4. Failure path 2: failing `get_health_probes` invocation aborts the smoke script.
+#   5. Failure path 3: failing `get_stats` invocation aborts the smoke script.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +23,10 @@ trap cleanup EXIT
 dry_out="$(DRY_RUN=true ./scripts/futurenet_smoke_test.sh)"
 if ! grep -q "get_health_probes" <<<"$dry_out"; then
   echo "FAIL: dry-run output must include get_health_probes" >&2
+  exit 1
+fi
+if [[ "$(grep -c "get_stats" <<<"$dry_out")" -ne 1 ]]; then
+  echo "FAIL: dry-run output must include exactly one get_stats step" >&2
   exit 1
 fi
 
@@ -84,6 +89,15 @@ if [[ -z "$init_line" || -z "$probe_line" || "$probe_line" -le "$init_line" ]]; 
   echo "FAIL: get_health_probes must run after initialize (log: $(cat "$MOCK_LOG"))" >&2
   exit 1
 fi
+stats_count="$(grep -c -- "-- get_stats" "$MOCK_LOG" || true)"
+if [[ "$stats_count" -ne 1 ]]; then
+  echo "FAIL: expected exactly one get_stats invocation, saw $stats_count" >&2
+  exit 1
+fi
+if [[ "$(grep -c "get_stats on a fresh deploy" <<<"$live_out")" -ne 1 ]]; then
+  echo "FAIL: expected exactly one documented get_stats expected result" >&2
+  exit 1
+fi
 
 # 4. Failure path 2: failing get_health_probes aborts smoke
 : > "$MOCK_LOG"
@@ -98,6 +112,22 @@ if fail_out="$(
 fi
 if grep -q "Futurenet smoke checks passed" <<<"$fail_out"; then
   echo "FAIL: smoke script printed pass banner despite probe failure" >&2
+  exit 1
+fi
+
+# 5. Failure path 3: failing get_stats aborts smoke
+: > "$MOCK_LOG"
+if fail_stats_out="$(
+  cd "$WORK" && \
+  MOCK_LOG="$MOCK_LOG" FAIL_ON="get_stats" \
+  ADMIN="GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF" \
+  SOURCE="smoke-test" STELLAR="$MOCK_STELLAR" ./scripts/futurenet_smoke_test.sh 2>&1
+)"; then
+  echo "FAIL: failing get_stats must abort futurenet_smoke_test.sh" >&2
+  exit 1
+fi
+if grep -q "Futurenet smoke checks passed" <<<"$fail_stats_out"; then
+  echo "FAIL: smoke script printed pass banner despite get_stats failure" >&2
   exit 1
 fi
 

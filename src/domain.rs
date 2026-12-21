@@ -26,7 +26,7 @@
 //!
 //! # Where the network id comes from
 //!
-//! [`Env::ledger().network_id()`] is the SHA-256 of the network passphrase, so
+//! `Env::ledger().network_id()` is the SHA-256 of the network passphrase, so
 //! the contract can determine its own network with no new parameters and
 //! nothing for a deployer to get wrong. That is deliberate: an operator-supplied
 //! network tag is exactly the sort of field that gets copy-pasted from a
@@ -62,7 +62,7 @@ pub const EVENT_DOMAIN_VERSION: u32 = 1;
 pub struct EventDomain {
     /// Address of the emitting contract instance.
     pub contract_id: Address,
-    /// SHA-256 of the network passphrase — see [`Env::ledger().network_id()`].
+    /// SHA-256 of the network passphrase — see `Env::ledger().network_id()`.
     pub network_id: BytesN<32>,
     /// Contract semantic version at emit time, as `(major, minor, patch)`.
     pub contract_version: (u32, u32, u32),
