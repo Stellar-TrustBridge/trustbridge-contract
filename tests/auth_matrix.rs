@@ -23,6 +23,14 @@
 //! Every entrypoint whose body calls `require_auth` must have at least one
 //! row (`every_auth_gated_entrypoint_has_a_matrix_row`); a new entrypoint
 //! therefore needs a CSV row and a dispatcher arm in [`plan`] to pass.
+//!
+//! Every entrypoint documented as "Read-only; no auth required" must also
+//! have a `<name>,random,` row expecting `Ok`, must not call `require_auth`,
+//! and must succeed when replayed with no signer at all
+//! (`every_read_only_entrypoint_has_a_random_ok_row`,
+//! `read_only_entrypoints_succeed_with_no_signer`, Issue #1085). A read that
+//! accidentally grows an auth requirement would break the Action and the
+//! dashboard, which call reads with no signer.
 
 #![cfg(test)]
 
@@ -61,7 +69,11 @@ struct Row {
 }
 
 fn rows() -> std::vec::Vec<Row> {
-    let mut lines = MATRIX.lines().enumerate();
+    parse_rows(MATRIX)
+}
+
+fn parse_rows(csv: &str) -> std::vec::Vec<Row> {
+    let mut lines = csv.lines().enumerate();
     let (_, header) = lines.next().expect("auth_matrix.csv is empty");
     assert_eq!(header.trim(), "operation,actor,expected_error");
     lines
@@ -470,7 +482,56 @@ fn plan(fx: &Fixture, op: &str, caller: &Address) -> Call {
                 true.into_val(env),
             ],
         ),
-        "get_bot_status" => call("get_bot_status", vec![env, octocat.into_val(env)]),
+        "get_bot_status"
+        | "is_verification_active"
+        | "get_verification_expiry"
+        | "get_address"
+        | "has_record"
+        | "get_record_proof"
+        | "get_pending_rotation"
+        | "get_challenge"
+        | "is_registration_in_cooldown"
+        | "is_reserved" => call(op, vec![env, octocat.into_val(env)]),
+        "get_address_if_verified" => {
+            // A verified record so the read returns `Ok`, not `NotVerified`.
+            fx.setup(|e| {
+                TrustBridgeContract::verify(e.clone(), fx.admin.clone(), octocat.clone()).unwrap()
+            });
+            call(op, vec![env, octocat.into_val(env)])
+        }
+        "is_paused"
+        | "is_attestation_required"
+        | "is_emergency_paused"
+        | "is_contract_paused"
+        | "get_network_tag"
+        | "get_audit_config"
+        | "get_oracle_allowlist"
+        | "get_verified_count"
+        | "get_ever_verified_count"
+        | "get_rotation_delay"
+        | "get_pause_reason"
+        | "get_stats"
+        | "get_health"
+        | "get_health_probes" => call(op, vec![env]),
+        "get_role" | "get_role_expiry" => call(op, vec![env, fx.verifier.into_val(env)]),
+        "has_role" => call(
+            op,
+            vec![env, fx.verifier.into_val(env), Role::Verifier.into_val(env)],
+        ),
+        "has_admin_role" => call(op, vec![env, c.into_val(env)]),
+        "get_role_holders" => call(
+            op,
+            vec![env, 0u32.into_val(env), 10u32.into_val(env)],
+        ),
+        "merkle_leaf_hash" => call(
+            op,
+            vec![
+                env,
+                octocat.into_val(env),
+                fx.user.into_val(env),
+                true.into_val(env),
+            ],
+        ),
         "rename" => call(
             "rename",
             vec![
@@ -786,14 +847,19 @@ fn check_row(row: &Row) -> Option<std::string::String> {
     ))
 }
 
+/// The `#[contractimpl]` block of `src`, up to the first `#[cfg(test)]` module.
+fn contractimpl_body(src: &str) -> &str {
+    let start = src
+        .find("#[contractimpl]\nimpl TrustBridgeContract {")
+        .expect("contractimpl block not found");
+    let body = &src[start..];
+    &body[..body.find("\n#[cfg(test)]").unwrap_or(body.len())]
+}
+
 /// Guard: every entrypoint whose body calls `require_auth` needs a CSV row.
 #[test]
 fn every_auth_gated_entrypoint_has_a_matrix_row() {
-    let start = LIB_SRC
-        .find("#[contractimpl]\nimpl TrustBridgeContract {")
-        .expect("contractimpl block not found");
-    let body = &LIB_SRC[start..];
-    let body = &body[..body.find("\n#[cfg(test)]").unwrap_or(body.len())];
+    let body = contractimpl_body(LIB_SRC);
     let covered: std::collections::BTreeSet<std::string::String> =
         rows().into_iter().map(|r| r.operation).collect();
     let missing: std::vec::Vec<&str> = body
@@ -806,6 +872,217 @@ fn every_auth_gated_entrypoint_has_a_matrix_row() {
     assert!(
         missing.is_empty(),
         "auth-gated entrypoints missing from tests/auth_matrix.csv: {missing:?}"
+    );
+}
+
+// ── Read-only entrypoints need no auth (Issue #1085) ────────────────────────
+//
+// The Action and the dashboard call every public read with no signer. A read
+// that grows a `require_auth` by accident would break payouts across every
+// org without failing any mutating-path test, so the guard below ties each
+// entrypoint documented as "Read-only; no auth required" to a CSV row proving
+// a `random` address calls it successfully, and the no-signer replay proves
+// the call needs no auth at all.
+
+/// One public entrypoint documented as read-only with no auth.
+struct ReadOnlyEntrypoint {
+    name: std::string::String,
+    /// Whether the function body itself calls `require_auth`.
+    calls_require_auth: bool,
+}
+
+/// Entrypoints in `src`'s `#[contractimpl]` block whose doc comment says
+/// "Read-only; no auth required" (`;` or `,` after "Read-only", any case,
+/// wrapped across doc lines or not).
+fn read_only_entrypoints(src: &str) -> std::vec::Vec<ReadOnlyEntrypoint> {
+    let body = contractimpl_body(src);
+    let lines: std::vec::Vec<&str> = body.lines().collect();
+    let mut out = std::vec::Vec::new();
+    let mut doc = std::string::String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(text) = line.strip_prefix("    ///") {
+            doc.push(' ');
+            doc.push_str(text.trim());
+            continue;
+        }
+        if line.starts_with("    #[") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("    pub fn ") {
+            let doc_lc = doc.to_lowercase();
+            if doc_lc.contains("read-only; no auth required")
+                || doc_lc.contains("read-only, no auth required")
+            {
+                let name = rest
+                    .split(|c: char| c == '(' || c == '<')
+                    .next()
+                    .unwrap()
+                    .trim()
+                    .into();
+                // The body ends at the first line closing at fn indentation.
+                let fn_body: std::vec::Vec<&str> = lines[i..]
+                    .iter()
+                    .take_while(|l| **l != "    }")
+                    .copied()
+                    .collect();
+                out.push(ReadOnlyEntrypoint {
+                    name,
+                    calls_require_auth: fn_body.iter().any(|l| l.contains("require_auth")),
+                });
+            }
+        }
+        doc.clear();
+    }
+    out
+}
+
+/// Read-only entrypoints in `src` with no `<name>,random,` (expected `Ok`) row.
+fn read_only_entrypoints_missing_random_row(
+    src: &str,
+    rows: &[Row],
+) -> std::vec::Vec<std::string::String> {
+    read_only_entrypoints(src)
+        .into_iter()
+        .map(|e| e.name)
+        .filter(|name| {
+            !rows
+                .iter()
+                .any(|r| r.operation == *name && r.actor == "random" && r.expected.is_none())
+        })
+        .collect()
+}
+
+/// Read-only entrypoints in `src` whose body calls `require_auth` anyway.
+fn read_only_entrypoints_calling_require_auth(src: &str) -> std::vec::Vec<std::string::String> {
+    read_only_entrypoints(src)
+        .into_iter()
+        .filter(|e| e.calls_require_auth)
+        .map(|e| e.name)
+        .collect()
+}
+
+/// Guard: every entrypoint documented as "Read-only; no auth required" has a
+/// `random` row expecting `Ok`, and none of them calls `require_auth`.
+#[test]
+fn every_read_only_entrypoint_has_a_random_ok_row() {
+    let found = read_only_entrypoints(LIB_SRC);
+    assert!(
+        found.len() >= 20,
+        "read-only doc scan found only {} entrypoints; did the doc phrase change?",
+        found.len()
+    );
+    let missing = read_only_entrypoints_missing_random_row(LIB_SRC, &rows());
+    assert!(
+        missing.is_empty(),
+        "read-only entrypoints missing a `<name>,random,` row in tests/auth_matrix.csv: {missing:?}"
+    );
+    let gated = read_only_entrypoints_calling_require_auth(LIB_SRC);
+    assert!(
+        gated.is_empty(),
+        "entrypoints documented as \"Read-only; no auth required\" call require_auth: {gated:?}"
+    );
+}
+
+/// Replays every read-only entrypoint with **no** signer at all
+/// (`mock_auths(&[])`): a `random` row passing could still hide a
+/// `caller.require_auth()` on an address argument, this cannot.
+#[test]
+fn read_only_entrypoints_succeed_with_no_signer() {
+    let failures: std::vec::Vec<std::string::String> = read_only_entrypoints(LIB_SRC)
+        .into_iter()
+        .filter_map(|e| {
+            let row = Row {
+                line: 0,
+                operation: e.name,
+                actor: "none".into(),
+                expected: None,
+            };
+            let got = std::panic::catch_unwind(|| run_row(&row, false));
+            match got {
+                Ok(Outcome::Ok) => None,
+                Ok(other) => Some(std::format!("{} with no signer: got {other:?}", row.operation)),
+                Err(_) => Some(std::format!("{} with no signer: panicked", row.operation)),
+            }
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "read-only entrypoints must not require auth:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// Synthetic contract source for the guard's own failure-path tests.
+const READ_ONLY_FIXTURE_SRC: &str = "#[contractimpl]\nimpl TrustBridgeContract {
+    /// Widget count.
+    ///
+    /// Read-only; no auth required.
+    #[must_use]
+    pub fn get_widgets(env: Env) -> u32 {
+        0
+    }
+
+    /// Gadget page.
+    ///
+    /// Read-only, no auth required, and available while paused.
+    pub fn get_gadgets(env: Env, offset: u32) -> u32 {
+        let admin = get_admin(&env);
+        admin.require_auth();
+        offset
+    }
+
+    /// Sets widgets. Admin-only.
+    pub fn set_widgets(env: Env) {
+        get_admin(&env).require_auth();
+    }
+}
+";
+
+#[test]
+fn read_only_guard_accepts_random_ok_rows() {
+    let rows = parse_rows(
+        "operation,actor,expected_error\nget_widgets,random,\nget_gadgets,random,\n",
+    );
+    let names: std::vec::Vec<std::string::String> = read_only_entrypoints(READ_ONLY_FIXTURE_SRC)
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["get_widgets", "get_gadgets"]);
+    assert!(read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows).is_empty());
+}
+
+/// Failure path 1: a documented read with no row at all is reported.
+#[test]
+fn read_only_guard_reports_entrypoint_without_row() {
+    let rows = parse_rows("operation,actor,expected_error\nget_widgets,random,\n");
+    assert_eq!(
+        read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows),
+        ["get_gadgets"]
+    );
+}
+
+/// Failure path 2: a row that expects an error, or that only signs as a
+/// privileged actor, does not prove a random caller can read.
+#[test]
+fn read_only_guard_rejects_error_or_privileged_rows() {
+    let rows = parse_rows(
+        "operation,actor,expected_error\n\
+         get_widgets,random,NotAuthorized\n\
+         get_gadgets,admin,\n",
+    );
+    assert_eq!(
+        read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows),
+        ["get_widgets", "get_gadgets"]
+    );
+}
+
+/// Failure path 3: a documented read whose body calls `require_auth` is
+/// reported even before the runtime rows execute.
+#[test]
+fn read_only_guard_reports_require_auth_in_documented_read() {
+    assert_eq!(
+        read_only_entrypoints_calling_require_auth(READ_ONLY_FIXTURE_SRC),
+        ["get_gadgets"]
     );
 }
 

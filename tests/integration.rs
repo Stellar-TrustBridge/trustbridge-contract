@@ -5196,3 +5196,333 @@ fn test_integration_oracle_proof_paused_rejects_before_crypto() {
         assert_eq!(err, ContractError::Paused);
     });
 }
+
+// ── Address rotation delay via the contract client (Issue #1079) ────────────
+//
+// Address rotation changes where a contributor gets paid; the delay is the
+// protection against a hijacked request. These tests drive
+// `get_rotation_delay` / `set_rotation_delay` / `request_address_rotation` /
+// `execute_address_rotation` / `cancel_address_rotation` through the
+// generated client and pin the exact `Rotation*Event` payloads.
+mod rotation_delay_client {
+    use super::s;
+    use soroban_sdk::{
+        testutils::{
+            Address as _, AuthorizedFunction, AuthorizedInvocation, Events as _, Ledger as _,
+            MockAuth, MockAuthInvoke,
+        },
+        xdr, Address, Env, Event as _, IntoVal, String, Symbol, Val, Vec,
+    };
+    use trustbridge_contract::{
+        ContractError, RotationCancelledEvent, RotationExecutedEvent, RotationRequestedEvent,
+        TrustBridgeContract, TrustBridgeContractClient,
+    };
+
+    const NOW: u64 = 10_000;
+    const DELAY: u64 = 86_400;
+
+    struct Fixture<'a> {
+        env: Env,
+        client: TrustBridgeContractClient<'a>,
+        admin: Address,
+        holder: Address,
+        name: String,
+    }
+
+    fn setup<'a>() -> Fixture<'a> {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(NOW);
+        let client = TrustBridgeContractClient::new(&env, &env.register(TrustBridgeContract, ()));
+        let admin = Address::generate(&env);
+        client.initialize(&admin);
+        let holder = Address::generate(&env);
+        let name = s(&env, "alice");
+        client.register(&name, &holder, &Vec::new(&env));
+        Fixture {
+            env,
+            client,
+            admin,
+            holder,
+            name,
+        }
+    }
+
+    /// Only `signer` signs the next invocation of `func(args)`.
+    fn sign_only_as(f: &Fixture, signer: &Address, func: &str, args: Vec<Val>) {
+        f.env.mock_auths(&[MockAuth {
+            address: signer,
+            invoke: &MockAuthInvoke {
+                contract: &f.client.address,
+                fn_name: func,
+                args,
+                sub_invokes: &[],
+            },
+        }]);
+    }
+
+    /// Contract events emitted during the last invocation.
+    fn last_events(f: &Fixture) -> std::vec::Vec<xdr::ContractEvent> {
+        f.env
+            .events()
+            .all()
+            .filter_by_contract(&f.client.address)
+            .events()
+            .to_vec()
+    }
+
+    fn rotation_event_count(f: &Fixture) -> usize {
+        let names = [
+            "rotation_requested_event",
+            "rotation_executed_event",
+            "rotation_cancelled_event",
+        ];
+        let topics: std::vec::Vec<xdr::ScVal> = names
+            .iter()
+            .map(|n| {
+                use soroban_sdk::TryFromVal;
+                xdr::ScVal::try_from_val(&f.env, &Symbol::new(&f.env, n).to_val()).unwrap()
+            })
+            .collect();
+        last_events(f)
+            .iter()
+            .filter(|e| {
+                let xdr::ContractEventBody::V0(v0) = &e.body;
+                v0.topics.first().is_some_and(|t| topics.contains(t))
+            })
+            .count()
+    }
+
+    /// Happy path setup: arm the delay and queue a rotation to `new_address`.
+    fn request(f: &Fixture, new_address: &Address) {
+        f.env.mock_all_auths();
+        f.client.request_address_rotation(&f.name, new_address);
+    }
+
+    /// Default delay is 0; only the admin can change it.
+    #[test]
+    fn rotation_delay_defaults_to_zero_and_is_admin_only() {
+        let f = setup();
+        let random = Address::generate(&f.env);
+        assert_eq!(f.client.get_rotation_delay(), 0, "rotation delay defaults to 0");
+
+        let args: Vec<Val> = (DELAY,).into_val(&f.env);
+        for signer in [&random, &f.holder] {
+            sign_only_as(&f, signer, "set_rotation_delay", args.clone());
+            assert!(
+                f.client.try_set_rotation_delay(&DELAY).is_err(),
+                "a non-admin signer must not change the rotation delay"
+            );
+            assert_eq!(f.client.get_rotation_delay(), 0);
+        }
+
+        f.env.mock_all_auths();
+        f.client.set_rotation_delay(&DELAY);
+        assert_eq!(
+            f.env.auths(),
+            std::vec![(
+                f.admin.clone(),
+                AuthorizedInvocation {
+                    function: AuthorizedFunction::Contract((
+                        f.client.address.clone(),
+                        Symbol::new(&f.env, "set_rotation_delay"),
+                        args,
+                    )),
+                    sub_invocations: std::vec![],
+                }
+            )],
+            "set_rotation_delay must require exactly the admin's auth"
+        );
+        assert_eq!(f.client.get_rotation_delay(), DELAY);
+
+        // The admin can lower it again; 0 restores direct address changes.
+        f.client.set_rotation_delay(&0);
+        assert_eq!(f.client.get_rotation_delay(), 0);
+    }
+
+    /// A rotation cannot execute before the delay and can exactly at
+    /// `executable_at`; each step emits its rotation event.
+    #[test]
+    fn rotation_executes_only_at_or_after_the_delay_boundary() {
+        let f = setup();
+        let new_address = Address::generate(&f.env);
+        f.client.set_rotation_delay(&DELAY);
+        f.client.verify(&f.admin, &f.name);
+
+        // A direct re-registration cannot step around the window.
+        assert_eq!(
+            f.client
+                .try_register(&f.name, &new_address, &Vec::new(&f.env)),
+            Err(Ok(ContractError::RotationRequired))
+        );
+
+        request(&f, &new_address);
+        assert!(last_events(&f).contains(
+            &RotationRequestedEvent {
+                github_username: f.name.clone(),
+                current_address: f.holder.clone(),
+                new_address: new_address.clone(),
+                executable_at: NOW + DELAY,
+                timestamp: NOW,
+            }
+            .to_xdr(&f.env, &f.client.address)
+        ));
+        let pending = f.client.get_pending_rotation(&f.name).unwrap();
+        assert_eq!(pending.new_address, new_address);
+        assert_eq!(pending.requested_at, NOW);
+        assert_eq!(pending.executable_at, NOW + DELAY);
+
+        for ts in [NOW, NOW + 1, NOW + DELAY - 1] {
+            f.env.ledger().set_timestamp(ts);
+            assert_eq!(
+                f.client.try_execute_address_rotation(&f.name),
+                Err(Ok(ContractError::RotationNotReady)),
+                "rotation must not execute at {ts}"
+            );
+            let record = f.client.get_address(&f.name).unwrap();
+            assert_eq!(record.stellar_address, f.holder, "reads keep the current address");
+            assert!(record.verified);
+            assert_eq!(f.client.get_pending_rotation(&f.name), Some(pending.clone()));
+        }
+
+        f.env.ledger().set_timestamp(NOW + DELAY);
+        sign_only_as(
+            &f,
+            &new_address,
+            "execute_address_rotation",
+            (f.name.clone(),).into_val(&f.env),
+        );
+        f.client.execute_address_rotation(&f.name);
+        assert!(last_events(&f).contains(
+            &RotationExecutedEvent {
+                github_username: f.name.clone(),
+                old_address: f.holder.clone(),
+                new_address: new_address.clone(),
+                timestamp: NOW + DELAY,
+            }
+            .to_xdr(&f.env, &f.client.address)
+        ));
+        assert_eq!(rotation_event_count(&f), 1);
+
+        let record = f.client.get_address(&f.name).unwrap();
+        assert_eq!(record.stellar_address, new_address);
+        assert!(!record.verified, "verification does not travel with the address");
+        assert_eq!(f.client.get_pending_rotation(&f.name), None);
+        assert_eq!(
+            f.client.get_pending_reverify(&0, &10),
+            soroban_sdk::vec![&f.env, f.name.clone()]
+        );
+    }
+
+    /// The holder or the admin can cancel; each emits `RotationCancelledEvent`
+    /// naming who cancelled, and the rotation can no longer execute.
+    #[test]
+    fn rotation_cancel_by_holder_or_admin_emits_event() {
+        for by_admin in [false, true] {
+            let f = setup();
+            let new_address = Address::generate(&f.env);
+            f.client.set_rotation_delay(&DELAY);
+            request(&f, &new_address);
+
+            let canceller = if by_admin { f.admin.clone() } else { f.holder.clone() };
+            f.env.ledger().set_timestamp(NOW + 5);
+            sign_only_as(
+                &f,
+                &canceller,
+                "cancel_address_rotation",
+                (canceller.clone(), f.name.clone()).into_val(&f.env),
+            );
+            f.client.cancel_address_rotation(&canceller, &f.name);
+            assert!(last_events(&f).contains(
+                &RotationCancelledEvent {
+                    github_username: f.name.clone(),
+                    cancelled_by: canceller.clone(),
+                    timestamp: NOW + 5,
+                }
+                .to_xdr(&f.env, &f.client.address)
+            ));
+            assert_eq!(rotation_event_count(&f), 1);
+            assert_eq!(f.client.get_pending_rotation(&f.name), None);
+
+            f.env.mock_all_auths();
+            f.env.ledger().set_timestamp(NOW + DELAY);
+            assert_eq!(
+                f.client.try_execute_address_rotation(&f.name),
+                Err(Ok(ContractError::NoRotationPending))
+            );
+            assert_eq!(f.client.get_address(&f.name).unwrap().stellar_address, f.holder);
+        }
+    }
+
+    /// Failure path: neither an unrelated address nor the incoming address can
+    /// cancel; the pending rotation is left intact and no event is emitted.
+    #[test]
+    fn rotation_cancel_by_wrong_party_is_rejected() {
+        let f = setup();
+        let new_address = Address::generate(&f.env);
+        let random = Address::generate(&f.env);
+        f.client.set_rotation_delay(&DELAY);
+        request(&f, &new_address);
+        let pending = f.client.get_pending_rotation(&f.name).unwrap();
+
+        for wrong in [&random, &new_address] {
+            sign_only_as(
+                &f,
+                wrong,
+                "cancel_address_rotation",
+                (wrong.clone(), f.name.clone()).into_val(&f.env),
+            );
+            assert_eq!(
+                f.client.try_cancel_address_rotation(wrong, &f.name),
+                Err(Ok(ContractError::NotAuthorized))
+            );
+            assert_eq!(rotation_event_count(&f), 0);
+            assert_eq!(f.client.get_pending_rotation(&f.name), Some(pending.clone()));
+        }
+
+        // Naming the holder as `caller` without the holder's signature fails auth.
+        sign_only_as(
+            &f,
+            &random,
+            "cancel_address_rotation",
+            (f.holder.clone(), f.name.clone()).into_val(&f.env),
+        );
+        assert!(f
+            .client
+            .try_cancel_address_rotation(&f.holder, &f.name)
+            .is_err());
+        assert_eq!(f.client.get_pending_rotation(&f.name), Some(pending));
+    }
+
+    /// Failure path: once executed there is nothing left to cancel —
+    /// `NoRotationPending`, and the executed address stays in place. Cancelling
+    /// an unknown username fails with `NotRegistered`.
+    #[test]
+    fn rotation_cancel_after_execution_is_rejected() {
+        let f = setup();
+        let new_address = Address::generate(&f.env);
+        f.client.set_rotation_delay(&DELAY);
+        request(&f, &new_address);
+        f.env.ledger().set_timestamp(NOW + DELAY);
+        f.client.execute_address_rotation(&f.name);
+
+        // Neither the old holder, the new holder nor the admin can undo it.
+        for caller in [&f.holder, &new_address, &f.admin] {
+            assert_eq!(
+                f.client.try_cancel_address_rotation(caller, &f.name),
+                Err(Ok(ContractError::NoRotationPending))
+            );
+            assert_eq!(rotation_event_count(&f), 0);
+        }
+        assert_eq!(
+            f.client.get_address(&f.name).unwrap().stellar_address,
+            new_address
+        );
+
+        assert_eq!(
+            f.client
+                .try_cancel_address_rotation(&f.admin, &s(&f.env, "nobody")),
+            Err(Ok(ContractError::NotRegistered))
+        );
+    }
+}

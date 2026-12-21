@@ -2692,8 +2692,10 @@ The ABI has **one** pending-reverify read:
 [`get_pending_reverify(offset: u32, limit: u32)`](#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror),
 which delegates to `crate::storage::get_pending_reverify_page` (internal-only,
 not exported on the contract ABI). There is no `get_pending_reverify(github_username) -> bool`
-contract endpoint and no exported `get_pending_reverify_page` entry point; older
-docs that named those were describing an off-chain projection, not the ABI.
+contract endpoint. The contract does export a separate, clamping
+`get_pending_reverify_page(offset, limit)` entry point (Issue #208) whose
+`limit` is capped at `MAX_PAGE_LIMIT` instead of rejected; its semantics are
+documented in [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md#clamping-variant-get_pending_reverify_page-issues-208-1077).
 Check a single name by scanning the paginated username list or use `get_address` /
 `get_record_proof`; the response contains usernames only, never Stellar addresses
 or other sensitive data.
