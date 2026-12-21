@@ -90,7 +90,15 @@ def main() -> int:
         digest = verify_export_attestation(records)
         print(f"Dry run: {len(records)} record(s) valid, merkle_root={digest} (no file written)")
         return 0
-    output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    # Write via a sibling temp file + atomic replace so a failure mid-write
+    # never leaves a truncated export behind (Issue #1055).
+    tmp = output.with_name(f".{output.name}.tmp")
+    try:
+        tmp.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, output)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     print(f"Wrote {len(records)} record(s) to {output}")
     return 0
 

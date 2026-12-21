@@ -42,7 +42,7 @@ build / wasm-size). Every pull request and push to `main` runs these jobs from
 
 | CI job | Exact commands |
 |---|---|
-| `check` (Basic checks) | `cargo fmt -- --check`; `make fixture-pairing-self-test`; `make fixture-pairing BASE_REF=origin/<PR base>`; `make test-payout-allowlist`; `make test-verify-merkle-export` |
+| `check` (Basic checks) | `cargo fmt -- --check`; `make fixture-pairing-self-test`; `make fixture-pairing BASE_REF=origin/<PR base>`; `make test-payout-allowlist`; `make test-verify-merkle-export`; `make test-export-registry` |
 | `clippy` (Clippy deny warnings) | `cargo clippy --all-targets -- -D warnings` |
 | `abi-consistency` (Error codes and event topics) | `./scripts/check_version_parity.sh`; `./scripts/check_error_codes.sh`; `./scripts/check_event_topics.sh`; `make test-event-indexer`; `make subgraph-parity`; `bash scripts/check_changelog_abi.sh <PR base>` (pull requests only); `make storage-rent-estimator`; `python3 scripts/generate_abi_json.py`; `python3 scripts/generate_abi_json.py --self-test`; `python3 scripts/generate_abi_json.py --check`; `cargo test --test abi_entrypoints_golden -- --nocapture` |
 | `oracle-proof-tests` (oracle_proof unit tests) | `cargo test --lib oracle_proof`; `cargo test --test oracle_proof_clock_skew` |

@@ -47,6 +47,9 @@ jobs:
       - name: Offline Merkle export verifier tests
         run: make test-verify-merkle-export
 
+      - name: Offline registry exporter tests
+        run: make test-export-registry
+
   clippy:
     name: Clippy deny warnings
     runs-on: ubuntu-latest

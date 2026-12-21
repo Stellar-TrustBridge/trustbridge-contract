@@ -20,12 +20,13 @@ out of the repo, and default to **testnet** (never mainnet).
 | `verify_merkle_export.py` | Recompute and verify each page's Merkle root from a captured registry export (Issue #718). |
 | `test_verify_merkle_export.py` | Offline tests against the committed multi-page export fixture, including tamper, reorder, and omission cases (Issue #989). |
 | `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, CSV formula escaping, and byte-for-byte row round-trips (Issues #990, #1057). |
+| `test_export_registry.py` | Offline tests for `export_registry.py`: multi-page export, empty registry, mid-export page error leaving no partial file, field order vs `abi/export_page.layout.golden`, and stable JSON formatting (Issue #1055). |
 | `test_check_fixture_pairing.sh` | Self-test proving the pull-request fixture gate rejects Rust-only fixture changes (Issue #988). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
 | `test_validate_registry.sh` | Offline regression test for `validate_registry.sh` using a stub Stellar CLI (happy path, address/verified/missing-on-chain/extra-on-chain mismatches, malformed JSON, and usage errors with exact exit codes and messages). Run with `make test-validate-registry`. |
 | Dry-run export validation | `CONTRACT_ID=C... SOURCE=admin python3 scripts/export_registry.py --dry-run` — exits 0 on valid attestation, writes nothing, prints count + merkle root. |
 | Offline Merkle verification | `python3 scripts/verify_merkle_export.py registry-export-testnet.json` — no network or signer required; exits non-zero for missing roots, malformed pages, or mismatches. |
-| Offline operator regression tests | `make test-payout-allowlist test-verify-merkle-export` — stdlib-only; no Stellar CLI, network, or credentials required. |
+| Offline operator regression tests | `make test-payout-allowlist test-verify-merkle-export test-export-registry` — stdlib-only; no Stellar CLI, network, or credentials required. |
 | Fixture pairing gate | `make fixture-pairing-self-test fixture-pairing BASE_REF=origin/main` — validates the gate and checks the selected PR base ref. |
 | `ttl_keeper.sh` | Walk the index and bump persistent-entry TTLs. |
 | `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing. |

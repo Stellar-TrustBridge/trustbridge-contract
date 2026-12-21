@@ -59,7 +59,7 @@ FUTURENET_DRY_RUN ?= false
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
 	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
-	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export demo-e2e test-demo-e2e
+	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export test-export-registry demo-e2e test-demo-e2e
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
@@ -98,6 +98,9 @@ test-payout-allowlist: ## Run offline payout allowlist regression tests (stdlib 
 
 test-verify-merkle-export: ## Run offline Merkle export verifier regression tests (stdlib only)
 	python3 scripts/test_verify_merkle_export.py
+
+test-export-registry: ## Run offline registry exporter regression tests (stdlib only)
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_export_registry.py
 
 fixture-pairing: ## Require Rust/TypeScript differential fixture changes to ship together
 	bash scripts/check_fixture_pairing.sh "$(BASE_REF)"
