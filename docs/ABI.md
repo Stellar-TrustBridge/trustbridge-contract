@@ -487,6 +487,12 @@ Issue #4).
 > filling it leaves every other discriminant untouched and is not an ABI break.
 > `scripts/check_error_codes.sh` now fails CI if this table, `src/error.rs`, and
 > `abi/contract_error_codes.golden` drift apart again.
+>
+> The checker itself is covered by `scripts/test_check_error_codes.sh`
+> (`make error-codes-test`, Issue #1086), which runs it against temporary copies
+> with a renumbered variant, a variant missing from the golden, a missing row in
+> this table, a duplicate code, an unparseable enum, and a clean tree, asserting
+> the exit code (`0` clean, `1` drift) and the `error-codes:` messages.
 
 `ContractError::from_code(u32)` maps every code in this table back to the typed
 variant and returns `None` for any unrecognized code. Every code round-trips

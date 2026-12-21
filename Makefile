@@ -45,7 +45,7 @@ FUTURENET_DRY_RUN ?= false
 .PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify \
 	bench-register-budget bench-max-username simulate-pause-flow testnet-checklist check-make-targets \
 	fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
-	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
+	test-homoglyph test-audit-config error-codes-test test-env-example test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
 	test-trustbridge-client test-simulate-pause test-simulate-register test-bulk-verify test-validate-registry test-event-indexer test-bulk-revoke \
 	simulate-register simulate-register-max simulate-register-compare \
@@ -79,6 +79,9 @@ test: ## Run unit tests
 
 test-homoglyph: ## Run the homoglyph_corpus security regression suite (local-only; not run in CI)
 	cargo test --test homoglyph_corpus
+
+test-audit-config: ## Run contract-client tests for get_audit_config/set_audit_config (Issue #1084; local-only)
+	cargo test --test audit_config
 
 test-rehearsal: build ## Run protocol-upgrade rehearsal (requires pre-built WASM)
 	cargo test test_protocol_upgrade_rehearsal --features wasm-test -- --nocapture
@@ -162,6 +165,9 @@ test-simulate-register: ## Test simulate-register validation, mainnet guard, and
 
 test-bulk-revoke: ## Test bulk_revoke.sh happy path, dry-run, error handling, and mainnet guard with a stub Stellar CLI
 	bash scripts/test_bulk_revoke.sh
+
+test-env-example: ## Check .env.example documents operator script variables and holds no secrets (Issue #1090; local-only)
+	bash scripts/test_env_example.sh
 
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 
@@ -340,6 +346,9 @@ version-parity-check: ## Verify CONTRACT_VERSION, Cargo.toml and CHANGELOG.md ag
 
 error-codes: ## Verify ContractError discriminants agree across enum, golden, and ABI.md (Issue #402)
 	./scripts/check_error_codes.sh
+
+error-codes-test: ## Self-test check_error_codes.sh drift detection against temp copies (Issue #1086; local-only)
+	bash scripts/test_check_error_codes.sh
 
 subgraph-parity: ## Check Graph schema/entity coverage, waivers, and the EVENT_INDEXING.md topic table (Issues #600, #754)
 	python3 scripts/check_subgraph_parity.py --self-test

@@ -12,6 +12,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | `check_event_topics.sh` | Fails if the indexer's topic table drifts from `src/events.rs`, and asserts replay idempotency (Issue #399). |
 | `test_event_indexer.sh` | Golden-tests the mock `getEvents` output and malformed/RPC failure handling. Run with `make test-event-indexer`. |
 | `check_error_codes.sh` | Fails if `ContractError` discriminants disagree across the enum, `from_code`, the golden file, and `docs/ABI.md` (Issue #402). |
+| `test_check_error_codes.sh` | Self-test for `check_error_codes.sh` against temporary copies: clean tree, renumbered variant, variant missing from the golden, missing `docs/ABI.md` row, duplicate code, and unparseable enum, asserting exit codes and messages (Issue #1086). Run with `make error-codes-test`. |
 | `check_fixture_pairing.sh` | Fails if Rust differential fixtures change without a `ts-differential-tests/` update, or the reverse (Issue #577). |
 | `export_registry.sh` | Page the admin export into a single registry JSON snapshot. |
 | `export_registry.py --dry-run` | Validate export attestation without writing: paginates, verifies identity fields, prints count + merkle root (Issue #637). |
@@ -19,7 +20,8 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_trustbridge_client.py` | Offline tests for client success, CLI exit, invalid JSON, timeout, and argument redaction. |
 | `verify_merkle_export.py` | Recompute and verify each page's Merkle root from a captured registry export (Issue #718). |
 | `test_verify_merkle_export.py` | Offline tests against the committed multi-page export fixture, including tamper, reorder, and omission cases (Issue #989). |
-| `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, CSV formula escaping, and byte-for-byte row round-trips (Issues #990, #1057). |
+| `payout_allowlist.sh` / `payout_allowlist.py` | Verified-only payout CSV from `get_public_paginated`. Columns, skip rules and opt-in flags, `'` formula escaping, and pre-payout checks: [`docs/ADMIN_RUNBOOK.md`](../docs/ADMIN_RUNBOOK.md#scriptspayout_allowlistsh--verified-only-payout-csv-issue-285--1008) (Issue #1093). |
+| `test_payout_allowlist.py` | Offline tests for verified-only filtering, pagination, duplicate payout addresses, bot/address filtering, skip-count summary, CSV formula escaping, byte-for-byte row round-trips, and that the runbook's CSV format matches the script (Issues #990, #1057, #1093). |
 | `test_export_registry.py` | Offline tests for `export_registry.py`: multi-page export, empty registry, mid-export page error leaving no partial file, field order vs `abi/export_page.layout.golden`, and stable JSON formatting (Issue #1055). |
 | `test_check_fixture_pairing.sh` | Self-test proving the pull-request fixture gate rejects Rust-only fixture changes (Issue #988). |
 | `validate_registry.sh` | Diff an export JSON against live on-chain state. |
@@ -37,8 +39,47 @@ out of the repo, and default to **testnet** (never mainnet).
 | `test_simulate_register.sh` | Offline regression test for `simulate_register.sh` (validation, mainnet guard, `--send=no`). |
 | `futurenet_smoke_test.sh` | End-to-end smoke test against futurenet (`get_health_probes` after init, `get_stats`, `has_record`). |
 | `test_futurenet_smoke.sh` | Offline regression test for `futurenet_smoke_test.sh` (dry-run, live ordering, and failure paths). |
+| `test_env_example.sh` | Checks `.env.example` documents every operator variable, contains no secret keys, and keeps flag-only settings (`CONTINUE_ON_ERROR`, `CONFIRM`) out of assignments; self-tests its failure paths (Issue #1090). Run with `make test-env-example`. |
 | `test_deploy.sh` | Offline tests for `deploy.sh` network guards, mainnet confirmation, missing inputs, strict WASM pin, and contract ID output (Issue #1048). |
 | `storage_rent_estimator.py` | Estimate on-chain storage entry counts from `docs/storage-rent-estimator.inputs.v1.json`; warns on `CHUNK_SIZE` drift vs `src/storage.rs` (Issue #290). |
+
+---
+
+## Environment variables
+
+Operator scripts take configuration from the environment; [`.env.example`](../.env.example)
+lists every operator-facing variable with its default, which scripts read it,
+and safe values (Issue #1090). Optional settings are commented out there
+because some defaults differ per script. Never put a secret key (`S...`) in
+`.env`: scripts sign through named Stellar CLI identities.
+
+| Variable | Default | Read by | Notes |
+|---|---|---|---|
+| `NETWORK` | `testnet` (no default in `bulk_verify.sh` / `bulk_revoke.sh`) | all | Never defaults to `mainnet`; the bulk scripts require it to be set explicitly. |
+| `SOURCE` | `default` | all | Stellar CLI identity name. |
+| `CONTRACT_ID` | — | all except `deploy.sh` | Required. |
+| `ADMIN_SOURCE` | unset | `validate_registry.sh` (optional), `dr_test.sh` (required) | Admin identity for admin-only reads. |
+| `STELLAR` | `stellar` | all that call the CLI | CLI binary path. |
+| `RPC_URL` | per script: unset (`deploy.sh`), futurenet RPC (`futurenet_smoke_test.sh`), testnet RPC (`event_indexer.sh`) | those three | Must match `NETWORK`. |
+| `FRIENDBOT_URL` | `https://friendbot-futurenet.stellar.org` | `futurenet_smoke_test.sh` | |
+| `DRY_RUN` | `false` | `futurenet_smoke_test.sh` only | Other scripts use `--dry-run`. |
+| `CONFIRM_MAINNET` | unset | `deploy.sh` | Must be `yes` for mainnet. |
+| `INIT` | `true` | `deploy.sh` | |
+| `WASM_HASH_STRICT` | `0` | `deploy.sh` | `1` fails on a hash mismatch or placeholder pin. |
+| `PAGE_LIMIT` | `100` (`dr_test.sh`: `1`) | export, payout, validate, indexer, `dr_test.sh` | `1..100` for contract reads. |
+| `OUTPUT_FILE` | `registry-export-<network>.json` / `payout-allowlist-<network>.csv` | export, payout | |
+| `BATCH_SIZE` | `25` | `bulk_verify.sh` | Clamped to `1..25`. `ttl_keeper.sh` ignores it (use `--batch-size`). |
+| `PACE_MS` | `500` | `bulk_verify.sh` | Raise to 1000–2000 on HTTP 429. |
+| `TTL_KEEPER_PAGE_DELAY` | `1` | `ttl_keeper.sh` | Seconds between pages. |
+| `POLL_SECONDS` / `MAX_RETRIES` | `5` / `5` | `event_indexer.sh` | See the indexer section below for the rest. |
+| `REPORT_FILE` | unset | `validate_registry.sh` | JSON dry-run repair report path. |
+| `EXPECTED_COUNT` | unset | `dr_test.sh` | Fails the round-trip on a count mismatch. |
+
+**Flag-only, not environment:** `CONTINUE_ON_ERROR` (`--continue-on-error`) and
+`CONFIRM` (`--yes`) in `bulk_verify.sh` / `bulk_revoke.sh`, and `DRY_RUN`
+(`--dry-run`) in `bulk_verify.sh`, `bulk_revoke.sh` and `ttl_keeper.sh`, are set
+from flags and reset at startup. Exporting `CONTINUE_ON_ERROR=true` does **not**
+make a bulk run keep going after a failure.
 
 ---
 
