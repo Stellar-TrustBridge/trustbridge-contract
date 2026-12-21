@@ -118,6 +118,43 @@ stellar contract invoke --id $CONTRACT_ID --network testnet --send=no -- get_hea
 For failure triage (uninitialized, paused, unexpected `index_gen`), see
 [Post-deploy health probe (Issue #863)](#post-deploy-health-probe-issue-863).
 
+### Network tag (Issue #231)
+
+`initialize` records `env.ledger().network_id()` (the SHA-256 of the network
+passphrase) as the instance's network tag. Confirm it after every deploy and
+compare it against the network you think you are on — never infer the network
+from the RPC URL:
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --network testnet --send=no -- get_network_tag
+# Fresh deploy: the 32-byte network id of the network you deployed to
+# Legacy instance initialized before Issue #231: null
+```
+
+A legacy (untagged) instance is tagged once with `adopt_network_tag`
+(admin-only, no arguments). It tags the instance with the network it is
+**currently running on**, so run it against the intended deployment only:
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --source-account admin --network testnet --send=yes \
+  -- adopt_network_tag
+```
+
+| Situation | `adopt_network_tag` | `get_network_tag` afterwards |
+|-----------|---------------------|------------------------------|
+| Untagged, admin signs | `Ok`, tag set to the live network | live network id |
+| Already tagged, same network | `Ok`, no-op (safe to re-run from a migration script) | unchanged |
+| Already tagged, different network | `NetworkMismatch` (code 30), never re-stamps | unchanged (original tag) |
+| Non-admin signer | auth failure | unchanged |
+| Contract paused | `Paused` (code 7) | unchanged |
+| Not initialized | `NotInitialized` | `null` |
+
+`get_network_tag` is a plain read and is **not** network-gated: on a mismatched
+network it still returns the recorded tag (so a consumer can see the mismatch),
+while every mutating entry point returns `NetworkMismatch`. Covered by
+`tests/network_tag.rs` (`cargo test --test network_tag`) and
+`tests/network_mismatch.rs`.
+
 ---
 
 ## Testnet Checklist

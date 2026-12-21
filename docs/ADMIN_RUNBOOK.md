@@ -222,6 +222,18 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account guardian --network 
   activation after a clear records a new timestamp. The timestamp/flag are also
   exposed by `get_health_probes` (`emergency_paused`, `emergency_pause_ts`).
 
+  | Step | `is_emergency_paused` | `emergency_pause_timestamp` |
+  |------|-----------------------|-----------------------------|
+  | Never paused (or `clear_emergency_pause` with nothing to clear) | `false` | `0` |
+  | `emergency_pause` by admin **or** guardian at ledger time `T1` | `true` | `T1` |
+  | Second `emergency_pause` (any authorized caller) at `T2` | `true` | `T1` (idempotent) |
+  | `clear_emergency_pause` (and any repeat clear) | `false` | `T1` (kept) |
+  | Re-pause at `T3` | `true` | `T3` |
+  | Rejected call (guardian clear, removed guardian, intruder) | unchanged | unchanged |
+
+  Pinned by `tests/emergency_pause_timestamp.rs`
+  (`cargo test --test emergency_pause_timestamp`).
+
 #### `clear_emergency_pause` — lift the circuit breaker
 
 ```bash
@@ -1118,6 +1130,25 @@ rejects with `ContractError::Paused` when either `PAUSED_KEY` (normal pause) or
 `EMERGENCY_PAUSE_KEY` (emergency pause) is set. There is no emergency-only
 gate — no entry point is blocked by the emergency pause while remaining open
 during a normal pause (Issue #1043).
+
+### Pause flag truth table (Issue #1075)
+
+The two flags are independent, and so are their reads. `is_contract_paused` is
+an alias of `is_paused` and reports the **normal** pause only — it returns
+`false` during an emergency-only pause. Before retrying writes, check **both**
+`is_contract_paused` (or `is_paused`) and `is_emergency_paused`.
+
+| State | `is_contract_paused` / `is_paused` | `is_emergency_paused` | `emergency_pause_timestamp` | Writes |
+|-------|------------------------------------|-----------------------|-----------------------------|--------|
+| Neither | `false` | `false` | `0` (or last activation time) | allowed |
+| Normal pause (`pause`) | `true` | `false` | unchanged | `Paused` |
+| Emergency pause (`emergency_pause`) | `false` | `true` | activation time | `Paused` |
+| Both | `true` | `true` | activation time | `Paused` |
+
+Clearing one flag never clears the other: `unpause` leaves the emergency flag
+and its timestamp in place, and `clear_emergency_pause` leaves the normal pause
+in place. Writes resume only when both are clear. Pinned by
+`tests/pause_flag_semantics.rs` (`cargo test --test pause_flag_semantics`).
 
 ## Wave Pause Checklist
 
