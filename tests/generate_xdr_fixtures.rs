@@ -22,6 +22,10 @@
 //! | `admin_transfer_proposed_event`  | `AdminTransferProposedEvent` XDR decode|
 //! | `admin_transfer_cancelled_event` | `AdminTransferCancelledEvent` XDR decode|
 //! | `admin_transfer_executed_event`  | `AdminTransferExecutedEvent` XDR decode|
+//! | `rotation_{requested,executed,cancelled}_event` | Address rotation events, exact values (#1069) |
+//! | `role_grant_{pending,cancelled}_event` | Pending role grant events, exact values (#1070) |
+//! | `challenge_{started,cancelled,completed}_event` | Challenge events, exact values (#1071) |
+//! | `wasm_staged_event`, `staged_wasm_cleared_event`, `upgrade_attested_event`, `attestation_cleared_event`, `oracle_allowlist_rotated_event`, `audit_config_changed_event` | Staged WASM / attestation / oracle / audit config events, exact values (#1072) |
 //!
 //! Each fixture is a base64-encoded XDR `ScVal` (the value half of a contract
 //! event or return value) paired with a `.meta` JSON sidecar that records the
@@ -525,6 +529,248 @@ fn generate_xdr_fixtures() {
             &payload,
             &std::format!(
                 r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp}}}"#
+            ),
+        );
+    }
+
+    // Issues #1069, #1070, #1071, #1072: address rotation, pending role grant,
+    // challenge, staged WASM, attestation, oracle allowlist and audit config
+    // event payloads. Deterministic synthetic host events, same pattern as
+    // Issue #599 above. Unlike the earlier envelopes, each `.meta.json` also
+    // carries a `fields` object with the exact decoded value of every data
+    // (non-`#[topic]`) field, so the TypeScript test can compare values and
+    // not only XDR types.
+    let staged_hash = soroban_sdk::BytesN::from_array(&env, &[0xCD; 32]);
+    env.as_contract(&contract_id, || {
+        use trustbridge_contract::{
+            AttestationClearedEvent, AuditConfigChangedEvent, ChallengeCancelledEvent,
+            ChallengeCompletedEvent, ChallengeStartedEvent, EventDomain,
+            OracleAllowlistRotatedEvent, RoleGrantCancelledEvent, RoleGrantPendingEvent,
+            RotationCancelledEvent, RotationExecutedEvent, RotationRequestedEvent,
+            StagedWasmClearedEvent, UpgradeAttestedEvent, WasmStagedEvent,
+        };
+        let domain = EventDomain::new(&env, (1, 1, 0));
+        // #1069: address rotation lifecycle.
+        RotationRequestedEvent {
+            github_username: s(&env, "octocat"),
+            current_address: user.clone(),
+            new_address: second.clone(),
+            executable_at: 1_700_086_440,
+            timestamp: 1_700_000_040,
+        }
+        .publish(&env);
+        RotationExecutedEvent {
+            github_username: s(&env, "octocat"),
+            old_address: user.clone(),
+            new_address: second.clone(),
+            timestamp: 1_700_000_041,
+        }
+        .publish(&env);
+        RotationCancelledEvent {
+            github_username: s(&env, "octocat"),
+            cancelled_by: user.clone(),
+            timestamp: 1_700_000_042,
+        }
+        .publish(&env);
+        // #1070: pending role grant lifecycle.
+        RoleGrantPendingEvent {
+            address: user.clone(),
+            role: 2,
+            admin: admin.clone(),
+            activate_at: 1_700_172_843,
+            timestamp: 1_700_000_043,
+        }
+        .publish(&env);
+        RoleGrantCancelledEvent {
+            address: user.clone(),
+            admin: admin.clone(),
+            timestamp: 1_700_000_044,
+        }
+        .publish(&env);
+        // #1071: challenge lifecycle.
+        ChallengeStartedEvent {
+            github_username: s(&env, "octocat"),
+            challenged_by: admin.clone(),
+            resolve_after: 1_700_604_845,
+            timestamp: 1_700_000_045,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        ChallengeCancelledEvent {
+            github_username: s(&env, "octocat"),
+            cancelled_by: admin.clone(),
+            timestamp: 1_700_000_046,
+            domain: domain.clone(),
+        }
+        .publish(&env);
+        ChallengeCompletedEvent {
+            github_username: s(&env, "octocat"),
+            completed_by: second.clone(),
+            timestamp: 1_700_000_047,
+            domain,
+        }
+        .publish(&env);
+        // #1072: staged WASM, attestation, oracle allowlist and audit config.
+        WasmStagedEvent {
+            wasm_hash: staged_hash.clone(),
+            staged_by: admin.clone(),
+            timestamp: 1_700_000_048,
+        }
+        .publish(&env);
+        StagedWasmClearedEvent {
+            wasm_hash: staged_hash.clone(),
+            cleared_by: second.clone(),
+            timestamp: 1_700_000_049,
+        }
+        .publish(&env);
+        UpgradeAttestedEvent {
+            wasm_hash: staged_hash.clone(),
+            expires_at: 1_700_003_650,
+            timestamp: 1_700_000_050,
+        }
+        .publish(&env);
+        AttestationClearedEvent {
+            wasm_hash: staged_hash.clone(),
+            expires_at: 1_700_003_650,
+            timestamp: 1_700_000_051,
+        }
+        .publish(&env);
+        OracleAllowlistRotatedEvent {
+            admin: admin.clone(),
+            previous_count: 2,
+            new_count: 3,
+            timestamp: 1_700_000_052,
+        }
+        .publish(&env);
+        AuditConfigChangedEvent {
+            admin: admin.clone(),
+            enabled: true,
+            max_events: 500,
+            log_unauthorized: true,
+            timestamp: 1_700_000_053,
+        }
+        .publish(&env);
+    });
+
+    let hex = |bytes: &[u8]| -> std::string::String {
+        bytes.iter().map(|b| std::format!("{b:02x}")).collect()
+    };
+    let admin_str = admin.to_string();
+    let user_str = user.to_string();
+    let second_str = second.to_string();
+    let contract_str = contract_id.to_string();
+    let network_hex = hex(&env.ledger().network_id().to_array());
+    let domain_json = std::format!(
+        r#"{{"contract_id":"{contract_str}","contract_version":[1,1,0],"domain_version":1,"network_id":"{network_hex}"}}"#
+    );
+    let exact_fixtures: [(&str, &str, u64, std::string::String); 14] = [
+        (
+            "rotation_requested_event",
+            "rotation_requested",
+            1_700_000_040,
+            std::format!(
+                r#"{{"current_address":"{user_str}","executable_at":1700086440,"new_address":"{second_str}","timestamp":1700000040}}"#
+            ),
+        ),
+        (
+            "rotation_executed_event",
+            "rotation_executed",
+            1_700_000_041,
+            std::format!(
+                r#"{{"new_address":"{second_str}","old_address":"{user_str}","timestamp":1700000041}}"#
+            ),
+        ),
+        (
+            "rotation_cancelled_event",
+            "rotation_cancelled",
+            1_700_000_042,
+            std::format!(r#"{{"cancelled_by":"{user_str}","timestamp":1700000042}}"#),
+        ),
+        (
+            "role_grant_pending_event",
+            "role_grant_pending",
+            1_700_000_043,
+            std::format!(
+                r#"{{"activate_at":1700172843,"admin":"{admin_str}","role":2,"timestamp":1700000043}}"#
+            ),
+        ),
+        (
+            "role_grant_cancelled_event",
+            "role_grant_cancelled",
+            1_700_000_044,
+            std::format!(r#"{{"admin":"{admin_str}","timestamp":1700000044}}"#),
+        ),
+        (
+            "challenge_started_event",
+            "challenge_started",
+            1_700_000_045,
+            std::format!(
+                r#"{{"challenged_by":"{admin_str}","domain":{domain_json},"resolve_after":1700604845,"timestamp":1700000045}}"#
+            ),
+        ),
+        (
+            "challenge_cancelled_event",
+            "challenge_cancelled",
+            1_700_000_046,
+            std::format!(
+                r#"{{"cancelled_by":"{admin_str}","domain":{domain_json},"timestamp":1700000046}}"#
+            ),
+        ),
+        (
+            "challenge_completed_event",
+            "challenge_completed",
+            1_700_000_047,
+            std::format!(
+                r#"{{"completed_by":"{second_str}","domain":{domain_json},"timestamp":1700000047}}"#
+            ),
+        ),
+        (
+            "wasm_staged_event",
+            "wasm_staged",
+            1_700_000_048,
+            std::format!(r#"{{"staged_by":"{admin_str}","timestamp":1700000048}}"#),
+        ),
+        (
+            "staged_wasm_cleared_event",
+            "staged_wasm_cleared",
+            1_700_000_049,
+            std::format!(r#"{{"cleared_by":"{second_str}","timestamp":1700000049}}"#),
+        ),
+        (
+            "upgrade_attested_event",
+            "upgrade_attested",
+            1_700_000_050,
+            std::format!(r#"{{"expires_at":1700003650,"timestamp":1700000050}}"#),
+        ),
+        (
+            "attestation_cleared_event",
+            "attestation_cleared",
+            1_700_000_051,
+            std::format!(r#"{{"expires_at":1700003650,"timestamp":1700000051}}"#),
+        ),
+        (
+            "oracle_allowlist_rotated_event",
+            "oracle_allowlist_rotated",
+            1_700_000_052,
+            std::format!(r#"{{"new_count":3,"previous_count":2,"timestamp":1700000052}}"#),
+        ),
+        (
+            "audit_config_changed_event",
+            "audit_config_changed",
+            1_700_000_053,
+            std::format!(
+                r#"{{"enabled":true,"log_unauthorized":true,"max_events":500,"timestamp":1700000053}}"#
+            ),
+        ),
+    ];
+
+    for (name, kind, timestamp, fields) in exact_fixtures {
+        let payload = find_event_xdr(&env, &contract_id, name);
+        print_fixture(
+            name,
+            &payload,
+            &std::format!(
+                r#"{{"fixture_version":1,"event_kind":"{kind}","ledger_hint":1000042,"timestamp":{timestamp},"fields":{fields}}}"#
             ),
         );
     }

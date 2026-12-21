@@ -1,0 +1,1 @@
+{"fixture_version":1,"event_kind":"audit_config_changed","ledger_hint":1000042,"timestamp":1700000053,"fields":{"enabled":true,"log_unauthorized":true,"max_events":500,"timestamp":1700000053}}

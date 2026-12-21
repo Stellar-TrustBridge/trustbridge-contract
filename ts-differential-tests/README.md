@@ -101,3 +101,36 @@ make fixture-pairing-self-test
 
 The self-test creates a temporary Git repository and confirms that a
 Rust-fixture-only change fails while a paired Rust/TypeScript change passes.
+
+## Rotation, role grant, challenge, staged WASM, attestation, oracle and audit config XDR fixtures (Issues #1069–#1072)
+
+Fourteen more event fixtures under `fixtures/` cover:
+
+| Issue | Fixtures |
+|-------|----------|
+| #1069 | `rotation_requested_event`, `rotation_executed_event`, `rotation_cancelled_event` |
+| #1070 | `role_grant_pending_event`, `role_grant_cancelled_event` |
+| #1071 | `challenge_started_event`, `challenge_cancelled_event`, `challenge_completed_event` |
+| #1072 | `wasm_staged_event`, `staged_wasm_cleared_event`, `upgrade_attested_event`, `attestation_cleared_event`, `oracle_allowlist_rotated_event`, `audit_config_changed_event` |
+
+They use the same `.xdr` + `.meta.json` envelope as the Issue #599 fixtures,
+plus one extra sidecar key: `fields`, an object holding the exact decoded
+value of every data (non-`#[topic]`) field. Encoding of `fields` values:
+
+| XDR type | JSON value |
+|----------|------------|
+| `Address` | strkey string (`G…` / `C…`) |
+| `u32`, `u64` | number (u64 values must stay within `Number.MAX_SAFE_INTEGER`) |
+| `bool` | boolean |
+| `BytesN<32>` | lowercase hex string |
+| `EventDomain` | object with `contract_id`, `contract_version` (`[major, minor, patch]`), `domain_version`, `network_id` (hex) |
+
+`fixtures.test.js` (`exactEventSchemas`) pins the XDR type of every field,
+asserts that `#[topic]` fields (`github_username`, `address`, `wasm_hash`,
+`admin`) are absent from the data map, and compares every decoded value with
+`meta.fields`. Failure-path tests mutate a fixture and confirm the checker
+rejects a changed field type (u64 → u32), a missing field, a leaked topic
+field, swapped address values and truncated XDR.
+
+Regenerate with `make xdr-fixtures`, paste each block into its file, and
+verify with `make diff-test`. No new environment variables or CI jobs.
