@@ -1263,6 +1263,40 @@ HASH=$(sha256sum target/wasm32v1-none/release/trustbridge_contract.wasm | cut -d
 make assert-build CONTRACT_ID=$CONTRACT_ID WASM_HASH=$HASH
 ```
 
+## Client compatibility handshake
+
+Clients and the upgrade runbook call `is_compatible(major, minor, patch)` with
+the **minimum** version they need before talking to a deployment. It is a
+read-only, unauthenticated call and returns `true` when the deployed version
+(`version()`) is greater than or equal to the requested one in semver order:
+
+| Deployed | Requested | Result | Why |
+|---|---|---:|---|
+| `1.1.0` | `1.1.0` | `true` | Same version |
+| `1.1.1` | `1.1.0` | `true` | Deployment has a newer patch |
+| `1.2.0` | `1.1.9` | `true` | Deployment has a newer minor |
+| `2.0.0` | `1.99.99` | `true` | Deployment has a newer major |
+| `1.1.0` | `1.1.1` / `1.2.0` / `2.0.0` | `false` | Client needs a newer deployment |
+| `1.1.0` | any component `u32::MAX` | `false` | No deployment can satisfy it |
+| any | `0.0.0` | `true` | Lowest possible minimum |
+
+An instance that is not yet initialized answers for the build constant
+`CONTRACT_VERSION`. `migrate` cannot move the version backwards
+(`InvalidVersion`), so the handshake never regresses after an upgrade.
+
+The answer agrees with the feature gates in `src/version.rs`:
+`is_compatible(1, 1, 0)` equals `supports_batch_verify()` and
+`is_compatible(1, 0, 0)` equals `supports_cross_contract_reads()` for the
+deployed version.
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --network testnet --send=no \
+  -- is_compatible --major 1 --minor 1 --patch 0
+# Output: true
+
+cargo test --test version_parity is_compatible
+```
+
 ## Version Inspection for CLI Operators
 
 Contract entrypoints (`version()`, `get_version()`, `migrate()`) return and accept

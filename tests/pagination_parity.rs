@@ -8,6 +8,17 @@
 //! **Solution**: Shared test scenarios ensuring all three APIs behave
 //! consistently across critical cases (Issues #52, #92, #143).
 //!
+//! Guarantees covered here, for each of the three APIs:
+//! - Empty registry returns an empty result; a single record is returned.
+//! - Middle removal (Issue #52): after removing `bob` from
+//!   `[alice, bob, carol]` the walk yields `[alice, carol]`.
+//! - Last page (Issue #143): exhaustion is signalled (empty page, or
+//!   `has_more == false` with no `next_cursor`).
+//! - A multi-page walk visits every live record exactly once.
+//! - `get_registered_page` / `get_registered_paginated` require the admin;
+//!   `get_public_paginated` is permissionless.
+//! - All three keep working while paused (Issue #294).
+//!
 //! Related docs:
 //! - `docs/ABI.md` — API selection guide and specification
 //! - `docs/DASHBOARD_SYNC.md` — Indexer integration patterns
