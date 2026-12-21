@@ -375,7 +375,7 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
 ```bash
 CONTRACT_ID="$CONTRACT_ID" SOURCE=admin NETWORK="$NETWORK" \
   ./scripts/bulk_verify.sh --file usernames.txt \
-  [--dry-run] [--batch-size 25] [--pace-ms 500] \
+  [--dry-run] [--yes] [--batch-size 25] [--pace-ms 500] \
   [--audit-log verify-audit.log] [--continue-on-error] [--no-batch]
 ```
 
@@ -393,6 +393,16 @@ CONTRACT_ID="$CONTRACT_ID" SOURCE=admin NETWORK="$NETWORK" \
 - `--audit-log` appends one JSON line per batch/username:
   `{"timestamp","scope","target","network","result","detail"}`.
 - Exit code is non-zero if any username ended unverified.
+- **Mainnet safety:** a run with `--network mainnet` that is not `--dry-run`
+  needs an explicit confirmation, the same way `bulk_revoke.sh` does. Pass
+  `--yes` (or `CONFIRM=yes` with `make bulk-verify`), or type `yes` at the
+  prompt on an interactive terminal. A non-interactive run (stdin is not a
+  TTY) without `--yes` is refused before any transaction is submitted, so a
+  mistyped `--network` cannot mark contributors payable. `--dry-run` never
+  submits a transaction and needs no confirmation.
+- **Confirmation audit:** a confirmed mainnet run writes one extra audit line
+  before any batch:
+  `{"timestamp","scope":"run","target":"mainnet","network":"mainnet","result":"confirmed","detail":"confirmed via --yes|interactive prompt"}`.
 
 #### `revoke_verification` — withdraw verification
 

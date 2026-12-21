@@ -29,8 +29,8 @@ out of the repo, and default to **testnet** (never mainnet).
 | Offline operator regression tests | `make test-payout-allowlist test-verify-merkle-export test-export-registry` — stdlib-only; no Stellar CLI, network, or credentials required. |
 | Fixture pairing gate | `make fixture-pairing-self-test fixture-pairing BASE_REF=origin/main` — validates the gate and checks the selected PR base ref. |
 | `ttl_keeper.sh` | Walk the index and bump persistent-entry TTLs. |
-| `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing. |
-| `test_bulk_verify.sh` | Offline regression test for `bulk_verify.sh` using a stub Stellar CLI (happy path, duplicates, unregistered usernames, CLI failures, batching/limit flags, and per-username fallback). Run with `make test-bulk-verify`. |
+| `bulk_verify.sh` / `bulk_revoke.sh` | Batched verify / revoke from a username list, with RPC pacing and a mainnet `--yes` / prompt guard. |
+| `test_bulk_verify.sh` | Offline regression test for `bulk_verify.sh` using a stub Stellar CLI (happy path, duplicates, unregistered usernames, CLI failures, batching/limit flags, per-username fallback, and the mainnet guard: `--yes`, non-interactive refusal, interactive prompt, and the confirmation audit line). Run with `make test-bulk-verify`. |
 | `test_bulk_revoke.sh` | Offline regression test for `bulk_revoke.sh` (validation, happy path, dry-run, error handling, mainnet guard). Run with `make test-bulk-revoke`. |
 | `simulate_pause.sh` | Exercise the pause / unpause lifecycle. |
 | `simulate_register.sh` | Simulate `register` (`--send=no`) for baseline, max-length, or both (`make simulate-register*`). |

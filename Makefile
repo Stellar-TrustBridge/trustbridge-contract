@@ -151,7 +151,7 @@ test-trustbridge-client: ## Test the Python operator client's Stellar CLI succes
 test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI
 	bash scripts/test_simulate_pause.sh
 
-test-bulk-verify: ## Test bulk_verify.sh batching, duplicates, failures, and fallback with a stub Stellar CLI
+test-bulk-verify: ## Test bulk_verify.sh batching, duplicates, failures, fallback, and mainnet guard with a stub Stellar CLI
 	bash scripts/test_bulk_verify.sh
 
 test-validate-registry: ## Test validate_registry.sh mismatch reporting and exit codes with a stub Stellar CLI
@@ -528,7 +528,7 @@ bulk-verify-dry-run: require-contract-id ## Dry-run bulk verify from BULK_VERIFY
 		--dry-run \
 		--pace-ms $(BULK_VERIFY_PACE)
 
-bulk-verify: require-contract-id ## Bulk verify from BULK_VERIFY_FILE with audit log and pacing
+bulk-verify: require-contract-id ## Bulk verify from BULK_VERIFY_FILE with audit log and pacing (--yes skips confirm, add CONFIRM=yes for mainnet)
 	@bash scripts/bulk_verify.sh \
 		--file $(BULK_VERIFY_FILE) \
 		--contract $(CONTRACT_ID) \
@@ -536,7 +536,8 @@ bulk-verify: require-contract-id ## Bulk verify from BULK_VERIFY_FILE with audit
 		--network $(NETWORK) \
 		--audit-log $(BULK_VERIFY_LOG) \
 		--continue-on-error \
-		--pace-ms $(BULK_VERIFY_PACE)
+		--pace-ms $(BULK_VERIFY_PACE) \
+		$(if $(filter yes,$(CONFIRM)),--yes,)
 
 invoke-verify: require-contract-id require-caller ## Mark a contributor as verified (GITHUB_USER, CALLER, SOURCE=admin)
 	$(STELLAR) contract invoke \

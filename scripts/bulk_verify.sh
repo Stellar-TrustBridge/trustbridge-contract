@@ -10,13 +10,24 @@
 # Usage:
 #   ./scripts/bulk_verify.sh --file usernames.txt \
 #       --contract C... --source admin-identity --network testnet \
-#       [--dry-run] [--pace-ms 500] [--audit-log audit.log] [--continue-on-error] \
+#       [--dry-run] [--yes] [--pace-ms 500] [--audit-log audit.log] [--continue-on-error] \
 #       [--batch-size 25] [--no-batch]
 #
 # Required env (or flags):
 #   CONTRACT_ID  — deployed contract C-address
 #   SOURCE       — Stellar CLI identity (must be admin or Verifier role)
 #   NETWORK      — testnet | futurenet | mainnet (never defaults to mainnet)
+#
+# Mainnet safety:
+#   Verification makes contributors payable, so a run on mainnet (without
+#   --dry-run) needs an explicit confirmation, matching bulk_revoke.sh:
+#   - Pass --yes to confirm non-interactively (Makefile: CONFIRM=yes).
+#   - Without --yes, an interactive terminal is prompted to type "yes".
+#   - A non-interactive run (stdin is not a TTY) without --yes is refused
+#     before any transaction is submitted.
+#   - The confirmation is recorded once in the audit log as a scope "run"
+#     entry (see the audit log format below).
+#   - --dry-run never submits a transaction and needs no confirmation.
 #
 # Auth:
 #   SOURCE must be initialized as admin or hold Role::Verifier on the contract.
@@ -39,6 +50,8 @@
 #
 # Audit log format (one JSON-like line per batch or username):
 #   {"timestamp":"<ISO-8601>","scope":"batch|username","target":"<u|list>","network":"<n>","result":"ok|partial|error|dry-run","detail":"<msg>"}
+# A confirmed mainnet run also appends one confirmation line before any batch:
+#   {"timestamp":"<ISO-8601>","scope":"run","target":"mainnet","network":"mainnet","result":"confirmed","detail":"confirmed via --yes|interactive prompt"}
 
 set -euo pipefail
 
@@ -48,6 +61,7 @@ CONTRACT_ID="${CONTRACT_ID:-}"
 SOURCE="${SOURCE:-default}"
 NETWORK="${NETWORK:-}"
 DRY_RUN=false
+CONFIRM=false
 CONTINUE_ON_ERROR=false
 PACE_MS="${PACE_MS:-500}"
 AUDIT_LOG=""
@@ -69,6 +83,7 @@ while [[ $# -gt 0 ]]; do
         --source)            SOURCE="$2";            shift 2 ;;
         --network)           NETWORK="$2";           shift 2 ;;
         --dry-run)           DRY_RUN=true;           shift ;;
+        --yes)               CONFIRM=true;           shift ;;
         --continue-on-error) CONTINUE_ON_ERROR=true; shift ;;
         --pace-ms)           PACE_MS="$2";           shift 2 ;;
         --batch-size)        BATCH_SIZE="$2";        shift 2 ;;
@@ -87,6 +102,28 @@ done
 [[ ! "$BATCH_SIZE" =~ ^[0-9]+$ ]] && echo "ERROR: --batch-size must be a positive integer." >&2 && exit 1
 (( BATCH_SIZE < 1 )) && BATCH_SIZE=1
 (( BATCH_SIZE > MAX_WRITE_BATCH )) && BATCH_SIZE=$MAX_WRITE_BATCH
+
+# ---------- mainnet guard ----------
+# Verification makes contributors payable, so a mainnet run needs the same
+# acknowledgement as bulk_revoke.sh. A non-interactive run without --yes is
+# refused here, before the username list is read or any transaction is built.
+MAINNET_CONFIRMATION=""
+if [[ "$NETWORK" = "mainnet" && "$DRY_RUN" = false ]]; then
+    if [[ "$CONFIRM" = true ]]; then
+        MAINNET_CONFIRMATION="--yes"
+    elif [[ -t 0 ]]; then
+        echo "WARNING: You are about to bulk-verify on MAINNET."
+        read -r -p "Type 'yes' to confirm mainnet bulk verify: " ans
+        if [[ "$ans" != "yes" ]]; then
+            echo "Aborted."
+            exit 1
+        fi
+        MAINNET_CONFIRMATION="interactive prompt"
+    else
+        echo "ERROR: refusing non-interactive mainnet run without --yes." >&2
+        exit 1
+    fi
+fi
 
 # ---------- helpers ----------
 log_audit() {
@@ -118,7 +155,7 @@ looks_like_missing_fn() {
     grep -qiE 'unrecognized subcommand|unexpected argument|no such|not found|MissingValue.*batch_verify|unknown (function|method)' <<<"$1"
 }
 
-pace() { [[ ${PACE_MS:-0} -gt 0 ]] && sleep "$PACE_S"; }
+pace() { if [[ ${PACE_MS:-0} -gt 0 ]]; then sleep "$PACE_S"; fi; }
 
 # ---------- collect usernames ----------
 USERNAMES=()
@@ -146,6 +183,11 @@ echo "  Dry-run:    $DRY_RUN"
 echo "  Pace:       ${PACE_MS} ms between calls"
 [[ -n "$AUDIT_LOG" ]] && echo "  Audit log:  $AUDIT_LOG"
 echo ""
+
+# Record the mainnet confirmation once, before any batch or username is sent.
+if [[ -n "$MAINNET_CONFIRMATION" ]]; then
+    log_audit "run" "mainnet" "confirmed" "confirmed via $MAINNET_CONFIRMATION"
+fi
 
 verify_single() {
     local u="$1"
