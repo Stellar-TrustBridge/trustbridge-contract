@@ -54,6 +54,22 @@ if grep -qE '^\| `"chunkcnt"` \|' "$DOC"; then
   echo "ERROR: $DOC still documents chunkcnt as a key row; canonical symbol is chkcnt"; fail=1
 fi
 
+# Issue #1050: every documented key row must still exist in src/storage.rs.
+# Rows are `| `"sym"` | `CONST_NAME` ... |`; alias rows (`| alias of ... |`) are skipped.
+while IFS= read -r row; do
+  sym=$(sed -E 's/^\| *`"([A-Za-z0-9_]+)"` *\|.*/\1/' <<<"$row")
+  if ! grep -qF "symbol_short!(\"$sym\")" "$SRC"; then
+    echo "EXTRA: documented symbol \"$sym\" not found in $SRC"; fail=1
+  fi
+done < <(grep -E '^\| *`"[A-Za-z0-9_]+"` *\|' "$DOC")
+
+while IFS= read -r row; do
+  name=$(sed -E 's/^\| *`"[A-Za-z0-9_]+"` *\| *`([A-Z0-9_]+)`.*/\1/' <<<"$row")
+  if ! grep -qE "const $name: *Symbol" "$SRC"; then
+    echo "EXTRA: documented constant $name not found in $SRC"; fail=1
+  fi
+done < <(grep -E '^\| *`"[A-Za-z0-9_]+"` *\| *`[A-Z0-9_]+`' "$DOC")
+
 if [[ $fail -ne 0 ]]; then
   echo "Storage key inventory check FAILED — update $DOC"; exit 1
 fi

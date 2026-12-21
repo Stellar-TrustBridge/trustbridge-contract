@@ -14,6 +14,14 @@ Related docs: [ABI](ABI.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SEC
 - A GitHub username maps to at most one Stellar address at a time.
 - Registration changes should keep the total count in sync with stored records.
 - Removal should clear lookup state and update export indexes consistently.
+- Every username-keyed persistent read or existence check folds the username
+  through `canon` (ASCII lowercase) before building its key, so `Alice`,
+  `ALICE` and `alice` answer identically. This covers `get_record`,
+  `set_record`, `remove_record`, `extend_record_ttl`, `has_record`,
+  `build_record_proof` (which reads through `get_record`) and the
+  `VERIFIED_AT_KEY` helpers (`get_verified_at` / `set_verified_at` /
+  `clear_verified_at`) — Issue #1026. A new `REG_KEY` reader that skips `canon`
+  reintroduces the case-variant gap.
 
 ## Reserved names and action cooldown
 
@@ -164,6 +172,27 @@ every mutation path that touches verification state — `register` (including
 an address-change re-register), `verify`, `revoke_verification`, `remove`,
 a re-verify cycle, and the empty registry — so the two counters cannot drift
 apart silently. See [ABI.md#get_verified_count---u32](ABI.md#get_verified_count---u32).
+
+### Verification timestamp lifecycle (Issue #1007)
+
+`VERIFIED_AT_KEY` records the ledger timestamp of the last successful
+`verify()` (`mark_verified` writes it). The timestamp is part of expiry
+correctness (`is_verification_expired` compares `now >= verified_at + expires_in`):
+
+- **Set on verify / re-verify:** every successful `verify()` stores the current
+  ledger timestamp, so a re-verify after expiry resets the clock from the new
+  verification time (not the stale one).
+- **Cleared on revoke:** `revoke_verification` removes `verified_at` alongside
+  clearing `verified`, so a revoked (or revoked-after-expiry) record cannot keep
+  a stale timestamp that would make a future verification look older than it is.
+- **Never older than registration:** `verify()` records `env.ledger().timestamp()`
+  at the time of verification; callers must not persist a verification timestamp
+  earlier than the record's `registered_at`.
+
+Regression coverage: `src/verified_at_tests.rs` asserts revoke clears the
+timestamp, re-verify writes a fresh timestamp, expiry is computed from the new
+value, and failure paths (`NotVerified` revoke / `NotRegistered` verify) leave
+no timestamp behind.
 
 ### Verification carry-over rule
 

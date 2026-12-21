@@ -246,6 +246,9 @@ batch_remove_executed_event|batch_remove_executed|batch
 batch_remove_cancelled_event|batch_remove_cancelled|batch
 audit_config_changed_event|audit_config_changed|audit
 oracle_allowlist_rotated_event|oracle_allowlist_rotated|admin
+admin_transfer_proposed_event|admin_transfer_proposed|admin
+admin_transfer_cancelled_event|admin_transfer_cancelled|admin
+admin_transfer_executed_event|admin_transfer_executed|admin
 TOPICS
 )"
 

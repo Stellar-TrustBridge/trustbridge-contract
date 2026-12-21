@@ -116,6 +116,34 @@ def parse_errors(lines):
     return errors
 
 
+def parse_pause_reasons(lines):
+    """Extract the `PauseReason` discriminant table from docs/ABI.md.
+
+    The table lives under the `### PauseReason (u32 discriminant, ...)` heading
+    and mirrors `src/storage.rs::PauseReason`. Rows are `| code | `Name` | when |`.
+    """
+    reasons = []
+    in_reasons = False
+    for line in lines:
+        if line.startswith("### PauseReason (u32 discriminant"):
+            in_reasons = True
+            continue
+        if in_reasons and line.startswith("### "):
+            break
+        if not in_reasons:
+            continue
+        match = re.match(r"^\| ([0-9]+) \| `([^`]+)` \| (.+) \|$", line)
+        if match:
+            reasons.append(
+                {
+                    "code": int(match.group(1)),
+                    "name": match.group(2),
+                    "description": match.group(3),
+                }
+            )
+    return reasons
+
+
 def parse_events(lines):
     events = []
     in_events = False
@@ -169,6 +197,7 @@ def build_document(lines):
         "source": str(ABI_PATH),
         "functions": parse_functions(lines),
         "errors": parse_errors(lines),
+        "pause_reasons": parse_pause_reasons(lines),
         "events": parse_events(lines),
     }
 
@@ -283,6 +312,35 @@ def _self_test() -> None:
     assert public_entrypoints(renamed) != public_entrypoints(shuffled[:1])
     arity_changed = [{"name": "a", "signature": "a(x: u32) -> ()"}]
     assert public_entrypoints(arity_changed) != public_entrypoints(shuffled[:1])
+
+    # PauseReason table parsing: happy path plus two failure paths.
+    pause_doc = [
+        "### PauseReason (u32 discriminant, Issue #1)",
+        "",
+        "| Code | Name | When to use |",
+        "|------|------|-------------|",
+        "| 1 | `Maintenance` | Planned upgrade window |",
+        "| 99 | `Other` | Any reason not covered above |",
+        "",
+        "### Next Section",
+        "| 7 | `NotAPauseReason` | outside the PauseReason section |",
+    ]
+    parsed = parse_pause_reasons(pause_doc)
+    assert parsed == [
+        {"code": 1, "name": "Maintenance", "description": "Planned upgrade window"},
+        {"code": 99, "name": "Other", "description": "Any reason not covered above"},
+    ]
+    # Failure path 1: a malformed row (missing backticks) is skipped, not guessed.
+    malformed = [
+        "### PauseReason (u32 discriminant, Issue #1)",
+        "| 1 | Maintenance | Planned upgrade window |",
+        "| 2 | `SecurityIncident` | Freeze after a detected exploit |",
+    ]
+    assert parse_pause_reasons(malformed) == [
+        {"code": 2, "name": "SecurityIncident", "description": "Freeze after a detected exploit"}
+    ]
+    # Failure path 2: rows outside the PauseReason section are never collected.
+    assert parse_pause_reasons(["| 1 | `Maintenance` | Planned upgrade window |"]) == []
 
 
 if __name__ == "__main__":

@@ -65,6 +65,23 @@ impl AuditEventType {
     }
 }
 
+/// Maximum length, in bytes, retained for [`AuditLogEntry::details`].
+///
+/// Details are free-form operator strings (operation names, short notes).
+/// Capping them keeps a single audit entry bounded so the ring buffer cannot
+/// be used to inflate instance storage.
+pub const MAX_AUDIT_DETAILS_LEN: u32 = 128;
+
+/// Truncate `details` to at most [`MAX_AUDIT_DETAILS_LEN`] bytes.
+fn truncate_details(details: &String) -> String {
+    if details.len() <= MAX_AUDIT_DETAILS_LEN {
+        return details.clone();
+    }
+    let mut buf = [0u8; MAX_AUDIT_DETAILS_LEN as usize];
+    details.copy_into_slice(&mut buf[..MAX_AUDIT_DETAILS_LEN as usize]);
+    String::from_bytes(details.env(), &buf)
+}
+
 /// Structured audit log entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[contracttype]
@@ -106,9 +123,15 @@ impl AuditLogEntry {
     }
 
     /// Add details to the entry.
+    ///
+    /// Details are truncated to [`MAX_AUDIT_DETAILS_LEN`] bytes so a caller
+    /// cannot bloat instance storage with an unbounded string. Truncation is
+    /// byte-wise and therefore may split a multi-byte UTF-8 sequence; the
+    /// stored value is still a valid `soroban_sdk::String` because the SDK
+    /// treats it as an opaque byte buffer.
     #[must_use]
     pub fn with_details(mut self, details: String) -> Self {
-        self.details = Some(details);
+        self.details = Some(truncate_details(&details));
         self
     }
 }

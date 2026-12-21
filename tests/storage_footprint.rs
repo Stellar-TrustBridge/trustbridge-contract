@@ -14,6 +14,7 @@
 #![cfg(test)]
 
 use soroban_sdk::{testutils::Address as _, Address, Env};
+use trustbridge_contract::storage::FOOTPRINT_MALFORMED_ROW_ERROR;
 use trustbridge_contract::TrustBridgeContract;
 
 const FOOTPRINT_DOC: &str = include_str!("../docs/STORAGE_FOOTPRINT.md");

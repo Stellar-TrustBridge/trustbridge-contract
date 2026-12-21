@@ -40,17 +40,42 @@ make check
 build / wasm-size). Every pull request and push to `main` runs these jobs from
 `.github/workflows/ci.yml`; each one fails the workflow on its first error:
 
-| CI job | Make targets |
+| CI job | Exact commands |
 |---|---|
-| `quality` | `cargo test --test homoglyph_corpus` (named blocking step), then `make check` (`make fmt`, `make lint`, `make test`, `make docs-check`, plus error-codes / event-topics / event-topics-message-test / wasm-hash-pin-test / abi-check / wasm-size) |
-| `build` | `make build` (`stellar contract build`), `make wasm-size`, `make wasm-hash-pin WASM_HASH_STRICT=1` |
-| `abi-consistency` | `./scripts/check_error_codes.sh` (`make error-codes`) and `./scripts/check_event_topics.sh` (`make event-topics`) — fails on any `ContractError` / event-topic drift; `make storage-rent-estimator` also checks golden output and stable invalid-input errors |
-| `storage-budgets` | `make storage-help-check`, `make storage-footprint-check`, and `make storage-rent-check` |
-| `check` (fixture gate) | `make fixture-pairing-self-test` and `make fixture-pairing BASE_REF=origin/<PR base>`; the workflow fetches full history and uses `github.base_ref` for pull requests |
-| `check` (offline script tests) | `make test-payout-allowlist`, `make test-verify-merkle-export`, and `make test-export-registry` (Python standard library only) |
-| `oracle-proof-tests` | `cargo test --lib oracle_proof` |
-| `cargo-deny` | `cargo deny --config deny.toml check` (see [Supply-chain checks](#supply-chain-checks)) |
-| `mutants` | `cargo mutants --config mutants.toml --file src/utils.rs` — nightly and `workflow_dispatch` only (see [Mutation Testing](#mutation-testing--utilsrs-issue-243)) |
+| `check` (Basic checks) | `cargo fmt -- --check`; `make fixture-pairing-self-test`; `make fixture-pairing BASE_REF=origin/<PR base>`; `make test-payout-allowlist`; `make test-verify-merkle-export`; `make test-export-registry` |
+| `clippy` (Clippy deny warnings) | `cargo clippy --all-targets -- -D warnings` |
+| `abi-consistency` (Error codes and event topics) | `./scripts/check_version_parity.sh`; `./scripts/check_error_codes.sh`; `./scripts/check_event_topics.sh`; `make test-event-indexer`; `make subgraph-parity`; `bash scripts/check_changelog_abi.sh <PR base>` (pull requests only); `make storage-rent-estimator`; `python3 scripts/generate_abi_json.py`; `python3 scripts/generate_abi_json.py --self-test`; `python3 scripts/generate_abi_json.py --check`; `cargo test --test abi_entrypoints_golden -- --nocapture` |
+| `oracle-proof-tests` (oracle_proof unit tests) | `cargo test --lib oracle_proof`; `cargo test --test oracle_proof_clock_skew` |
+| `storage-budgets` (Storage footprint and rent playbook checks) | `make storage-help-check`; `cargo test --lib storage_footprint_budget_tests`; `make bench-pending-reverify`; `cargo test --lib storage_rent_playbook_tests` |
+| `role-lifecycle` (Role lifecycle boundary tests) | `cargo test --test role_lifecycle` |
+| `cross-contract-deny` (cross-contract register denial) | `cargo test --test cross_contract_register_deny` |
+| `cargo-deny` (cargo deny) | `cargo deny --config deny.toml check` (see [Supply-chain checks](#supply-chain-checks)) |
+| `mutants` (cargo mutants (src/utils.rs)) | `cargo mutants --config mutants.toml --file src/utils.rs` — nightly and `workflow_dispatch` only (see [Mutation Testing](#mutation-testing--utilsrs-issue-243)) |
+
+There is no `quality` or `build` CI job: `make check` and `make build` are
+local-only gates. The homoglyph corpus (`make test-homoglyph`, i.e.
+`cargo test --test homoglyph_corpus`) is **not** run in CI — run it locally
+before opening a PR that touches username validation.
+
+Local-only make targets (not run by `.github/workflows/ci.yml`):
+`make check`, `make ci`, `make build`, `make build-legacy`, `make wasm-size`,
+`make wasm-hash-pin`, `make wasm-hash-update`, `make test-homoglyph`,
+`make test-rehearsal`, `make test-scale`, `make fuzz`, `make fuzz-parser`,
+`make soak-cursor`, `make soak-register-verify`, `make bench`,
+`make bench-export`, `make bench-username`, `make bench-double-verify`,
+`make bench-budget-ci`, `make bench-update-samples`,
+`make bench-register-budget`, `make bench-batch-register-budget`,
+`make diff-test`, `make xdr-fixtures`, `make bindings-golden`,
+`make test-trustbridge-client`, `make test-simulate-pause`,
+`make storage-check`, `make storage-keys-check`, `make docs`,
+`make abi`, `make abi-entrypoints-golden`, `make changelog-abi-check`,
+`make version-parity-check`, `make error-codes`, `make event-topics`,
+`make event-topics-message-test`, `make wasm-hash-pin-test`,
+`make test-event-indexer`, `make subgraph-parity`, `make storage-rent-estimator-golden`,
+`make demo-e2e`, `make test-demo-e2e`, `make futurenet-smoke`, `make dr-test`,
+`make deploy-testnet`, `make deploy-mainnet`, `make clean`, and the
+`invoke-*` / `export-registry` / `validate-registry` / `ttl-keeper` operator
+targets.
 
 The `abi-consistency` pull-request job also runs
 `scripts/check_changelog_abi.sh` against the PR base branch. It accepts

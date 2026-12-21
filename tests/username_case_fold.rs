@@ -432,3 +432,109 @@ fn test_ascii_folding_is_deterministic_and_byte_length_invariant() {
         assert_eq!(stored_name.len(), s(&env, mixed).len());
     });
 }
+
+// ── Issue #1026: has_record and other REG_KEY readers canonicalize ──────────
+
+/// Happy path: `has_record` answers `true` for every case variant of a
+/// registered username, matching `get_address`.
+#[test]
+fn test_has_record_matches_get_address_for_case_variants() {
+    let (env, _admin, contract_id) = setup();
+    let alice = Address::generate(&env);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(&env, "Alice"), alice.clone(), Vec::new(&env))
+            .unwrap();
+
+        for variant in ["alice", "ALICE", "aLiCe", "Alice"] {
+            assert!(
+                TrustBridgeContract::has_record(env.clone(), s(&env, variant)),
+                "has_record must fold {variant} to the canonical key"
+            );
+            assert_eq!(
+                TrustBridgeContract::get_address(env.clone(), s(&env, variant))
+                    .map(|r| r.stellar_address),
+                Some(alice.clone()),
+                "get_address must agree with has_record for {variant}"
+            );
+        }
+    });
+}
+
+/// Failure path 1: an unregistered username — and a case variant of it — is
+/// reported absent by both `has_record` and `get_address`.
+#[test]
+fn test_has_record_false_for_unregistered_and_case_variants() {
+    let (env, _admin, contract_id) = setup();
+    let alice = Address::generate(&env);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(&env, "alice"), alice.clone(), Vec::new(&env))
+            .unwrap();
+
+        for variant in ["bob", "BOB", "BoB"] {
+            assert!(
+                !TrustBridgeContract::has_record(env.clone(), s(&env, variant)),
+                "unregistered {variant} must not be reported present"
+            );
+            assert_eq!(
+                TrustBridgeContract::get_address(env.clone(), s(&env, variant)),
+                None
+            );
+        }
+    });
+}
+
+/// Failure path 2: after removal by a case variant, `has_record` reports the
+/// canonical entry gone for every casing.
+#[test]
+fn test_has_record_false_after_removal_by_case_variant() {
+    let (env, admin, contract_id) = setup();
+    let alice = Address::generate(&env);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(&env, "Alice"), alice.clone(), Vec::new(&env))
+            .unwrap();
+        assert!(TrustBridgeContract::has_record(env.clone(), s(&env, "ALICE")));
+
+        TrustBridgeContract::remove(env.clone(), admin.clone(), s(&env, "aLiCe")).unwrap();
+
+        for variant in ["alice", "ALICE", "aLiCe"] {
+            assert!(
+                !TrustBridgeContract::has_record(env.clone(), s(&env, variant)),
+                "removed record must not be reported present for {variant}"
+            );
+        }
+    });
+}
+
+/// The `VERIFIED_AT_KEY` readers/writers fold the username too, so the
+/// expiry-aware verification reads agree across case variants.
+#[test]
+fn test_verification_expiry_reads_fold_case_variants() {
+    let (env, admin, contract_id) = setup();
+    let alice = Address::generate(&env);
+
+    env.mock_all_auths();
+    env.as_contract(&contract_id, || {
+        TrustBridgeContract::register(env.clone(), s(&env, "Alice"), alice.clone(), Vec::new(&env))
+            .unwrap();
+        TrustBridgeContract::verify(env.clone(), admin.clone(), s(&env, "ALICE")).unwrap();
+
+        assert!(TrustBridgeContract::is_verification_active(
+            env.clone(),
+            s(&env, "alice")
+        ));
+        assert!(TrustBridgeContract::is_verification_active(
+            env.clone(),
+            s(&env, "aLiCe")
+        ));
+        assert_eq!(
+            TrustBridgeContract::get_verification_expiry(env.clone(), s(&env, "alice")),
+            TrustBridgeContract::get_verification_expiry(env.clone(), s(&env, "ALICE"))
+        );
+    });
+}

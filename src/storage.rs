@@ -22,6 +22,12 @@ fn canon(env: &Env, username: &String) -> String {
 
 pub const VER_CFG_KEY: Symbol = symbol_short!("vrfy_cfg");
 
+/// Canonical error text for a malformed row in the footprint budget table in
+/// `docs/STORAGE_FOOTPRINT.md` (Issue #1038). Shared by the parser in
+/// `storage_footprint_budget_tests` and `tests/storage_footprint.rs` so the
+/// two cannot drift apart.
+pub const FOOTPRINT_MALFORMED_ROW_ERROR: &str = "malformed budget row";
+
 // ── Storage keys ────────────────────────────────────────────────────────────
 
 pub const REG_KEY: Symbol = symbol_short!("reg");
@@ -559,6 +565,10 @@ pub struct HealthProbes {
     pub admin_set: bool,
     /// Current registry index generation (bumped on removals).
     pub index_gen: u32,
+    /// Whether the emergency pause circuit breaker is active.
+    pub emergency_paused: bool,
+    /// Ledger timestamp when the emergency pause was last activated (0 if never).
+    pub emergency_pause_ts: u64,
 }
 
 /// A pending squatter-challenge record stored per username (Issue #214).
@@ -762,15 +772,19 @@ pub fn remove_record(env: &Env, github_username: &String) {
 /// Existence check for a single registration.
 ///
 /// **Complexity: O(1).** This is a direct persistent-key `has` on
-/// `(REG_KEY, github_username)` — it never touches the flat or chunked
+/// `(REG_KEY, canon(github_username))` — it never touches the flat or chunked
 /// username index, so its cost does not grow with the number of registrations
 /// or chunks (Issue #291). It also does not deserialize the
 /// [`ContributorRecord`] or extend its TTL; callers that need the record or a
 /// TTL bump must go through [`get_record`].
+///
+/// The key is built from the same canonical (ASCII-lowercased) form as
+/// [`get_record`] / [`set_record`], so `Alice`, `ALICE` and `alice` all answer
+/// the same question (Issue #1026).
 pub fn has_record(env: &Env, github_username: &String) -> bool {
     env.storage()
         .persistent()
-        .has(&(REG_KEY, github_username.clone()))
+        .has(&(REG_KEY, canon(env, github_username)))
 }
 
 /// Build the light-client existence proof for `github_username` (Issue #230).
@@ -1326,17 +1340,6 @@ pub fn set_emergency_pause_ts(env: &Env, ts: u64) {
     env.storage().instance().set(&EMERGENCY_PAUSE_TS_KEY, &ts);
 }
 
-/// Rejects the call while the emergency pause flag is set.
-#[allow(dead_code)] // Staged for the emergency-pause call-site consolidation; not yet invoked
-                    // by an entry point. Covered by `storage_dead_code_tests`.
-pub fn require_not_emergency_paused(env: &Env) -> Result<(), ContractError> {
-    if get_emergency_pause(env) {
-        Err(ContractError::Paused)
-    } else {
-        Ok(())
-    }
-}
-
 // ── Guardian (Issue #196) ─────────────────────────────────────────────────────
 
 /// Returns the designated guardian address, or `None` if none has been set.
@@ -1371,6 +1374,10 @@ pub fn is_paused(env: &Env) -> bool {
 }
 
 /// Rejects the call while the contract is paused (normal or emergency).
+///
+/// This is the single pause gate for every entry point: it tests both the
+/// normal pause flag (`PAUSED_KEY`) and the emergency pause flag
+/// (`EMERGENCY_PAUSE_KEY`). There is no emergency-only gate (Issue #1043).
 pub fn require_not_paused(env: &Env) -> Result<(), ContractError> {
     if is_paused(env) || get_emergency_pause(env) {
         Err(ContractError::Paused)
@@ -2181,12 +2188,12 @@ pub fn set_verification_config(env: &Env, attestation: Symbol, expires_in: u64, 
 pub fn get_verified_at(env: &Env, github_username: &String) -> Option<u64> {
     env.storage()
         .persistent()
-        .get(&(VERIFIED_AT_KEY, github_username.clone()))
+        .get(&(VERIFIED_AT_KEY, canon(env, github_username)))
 }
 
 /// Records the ledger timestamp of a successful `verify()` call.
 pub fn set_verified_at(env: &Env, github_username: &String, timestamp: u64) {
-    let key = (VERIFIED_AT_KEY, github_username.clone());
+    let key = (VERIFIED_AT_KEY, canon(env, github_username));
     env.storage().persistent().set(&key, &timestamp);
     env.storage()
         .persistent()
@@ -2199,7 +2206,7 @@ pub fn set_verified_at(env: &Env, github_username: &String, timestamp: u64) {
 pub fn clear_verified_at(env: &Env, github_username: &String) {
     env.storage()
         .persistent()
-        .remove(&(VERIFIED_AT_KEY, github_username.clone()));
+        .remove(&(VERIFIED_AT_KEY, canon(env, github_username)));
 }
 
 /// `true` once `github_username`'s verification has passed the configured
@@ -2478,7 +2485,13 @@ pub fn compact_chunked_index(env: &Env) -> u32 {
     for username in index.iter() {
         current.push_back(username);
         if current.len() >= CHUNK_SIZE {
-            set_chunk(env, chunk_idx, &current);
+            // Skip the persistent write when the page already holds exactly
+            // these usernames: a compaction over an already-dense index (the
+            // common case after a re-register) must not re-pay the storage
+            // write cost for every chunk (Issue #1034).
+            if chunk_idx >= previous_chunks || get_chunk(env, chunk_idx) != current {
+                set_chunk(env, chunk_idx, &current);
+            }
             chunk_idx += 1;
             current = Vec::new(env);
         }
@@ -2486,7 +2499,9 @@ pub fn compact_chunked_index(env: &Env) -> u32 {
 
     // A partial tail still needs a page of its own.
     if !current.is_empty() {
-        set_chunk(env, chunk_idx, &current);
+        if chunk_idx >= previous_chunks || get_chunk(env, chunk_idx) != current {
+            set_chunk(env, chunk_idx, &current);
+        }
         chunk_idx += 1;
     }
 
@@ -2815,6 +2830,41 @@ mod storage_dead_code_tests {
             );
         });
     }
+
+    /// Issue #1043: `require_not_paused` is the single pause gate and must
+    /// reject on either flag independently, and accept only when both are
+    /// clear. There is no emergency-only gate.
+    #[test]
+    fn test_require_not_paused_gates_both_flags() {
+        let env = make_env();
+        let contract_id = setup_contract(&env);
+
+        env.as_contract(&contract_id, || {
+            // Neither flag set → allowed.
+            assert_eq!(require_not_paused(&env), Ok(()));
+
+            // Normal pause only → rejected.
+            set_paused(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+            set_paused(&env, false);
+
+            // Emergency pause only → rejected.
+            set_emergency_pause(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Both flags set → rejected.
+            set_paused(&env, true);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Clearing the emergency flag alone still leaves the normal pause.
+            set_emergency_pause(&env, false);
+            assert_eq!(require_not_paused(&env), Err(ContractError::Paused));
+
+            // Clearing both → allowed again.
+            set_paused(&env, false);
+            assert_eq!(require_not_paused(&env), Ok(()));
+        });
+    }
 }
 
 /// Report returned by `repair_index` (Issue #368).
@@ -2912,10 +2962,7 @@ mod address_rotation_storage_tests {
 
             set_rotation_delay(&env, 86_400);
             assert_eq!(get_rotation_delay(&env), 86_400);
-            assert_eq!(
-                env.storage().instance().get(&ROT_DELAY_KEY),
-                Some(86_400)
-            );
+            assert_eq!(env.storage().instance().get(&ROT_DELAY_KEY), Some(86_400));
         });
     }
 
@@ -3430,7 +3477,7 @@ mod storage_footprint_budget_tests {
             }
             let cells: StdVec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
             if cells.len() < 2 {
-                return Err(format!("malformed budget row: {line}"));
+                return Err(format!("{FOOTPRINT_MALFORMED_ROW_ERROR}: {line}"));
             }
             let key = cells[0].trim_matches('`').to_string();
             let max = cells[1]
@@ -3557,7 +3604,7 @@ mod storage_footprint_budget_tests {
         let bad_row = format!("{BEGIN}\n| `reg` |\n{END}");
         assert!(parse_budgets(&bad_row)
             .unwrap_err()
-            .contains("malformed budget row"));
+            .contains(FOOTPRINT_MALFORMED_ROW_ERROR));
         let inverted = format!("{END}\n{BEGIN}");
         assert_eq!(
             parse_budgets(&inverted).unwrap_err(),
@@ -3737,7 +3784,6 @@ mod storage_rent_playbook_tests {
         );
     }
 }
-
 
 // ── WASM provenance storage accessors (Issue #1000) ──────────────────────────
 

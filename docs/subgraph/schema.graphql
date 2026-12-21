@@ -3,11 +3,12 @@ TrustBridge registry subgraph schema (Issues #284, #386).
 
 Covers every contract event that names a contributor — `RegisteredEvent`,
 `VerifiedEvent`, `VerificationRevokedEvent`, `RemovedEvent`, `RenamedEvent`,
-and the challenge and address-rotation lifecycles — plus the derived
-`Contributor` aggregate, so a dashboard can reconstruct contributor history
-without a bespoke indexer. Operational events that do not name a contributor
-(pause/unpause, role grants, batch-remove proposals, guardian changes, WASM
-upgrades and attestations) are intentionally not modelled here: they are
+the challenge and address-rotation lifecycles, and the admin-transfer lifecycle
+— plus the derived `Contributor` aggregate, so a dashboard can reconstruct
+contributor history without a bespoke indexer. Operational events that do not
+name a contributor (pause/unpause, role grants, batch-remove proposals,
+guardian changes, WASM upgrades and attestations) are intentionally not
+modelled here: they are
 telemetry about the contract instance itself, not about a contributor, and
 remain queryable in the raw event log produced by
 [`scripts/event_indexer.sh`](../../scripts/event_indexer.sh).
@@ -275,6 +276,54 @@ type RoleGrantPendingEvent @entity(immutable: true) {
   role: Int!
   admin: Bytes!
   activateAt: BigInt!
+  timestamp: BigInt!
+  ledgerSequence: BigInt!
+  txHash: Bytes!
+}
+
+"""
+One `AdminTransferProposedEvent`: the current admin proposed a transfer of the
+admin role to `new_admin` (Issue #195). Topic: `admin_transfer_proposed_event`.
+`new_admin` is the event topic; `executable_at` is the earliest ledger
+timestamp at which `execute_admin_transfer` may succeed. No `domain` field is
+emitted on this event.
+"""
+type AdminTransferProposedEvent @entity(immutable: true) {
+  "Stable event id (Issue #283)."
+  id: ID!
+  newAdmin: Bytes!
+  proposedBy: Bytes!
+  executableAt: BigInt!
+  timestamp: BigInt!
+  ledgerSequence: BigInt!
+  txHash: Bytes!
+}
+
+"""
+One `AdminTransferCancelledEvent`: the current admin cancelled a pending admin
+transfer proposal (Issue #195). Topic: `admin_transfer_cancelled_event`.
+`cancelled_by` is the event topic. No `domain` field is emitted on this event.
+"""
+type AdminTransferCancelledEvent @entity(immutable: true) {
+  "Stable event id (Issue #283)."
+  id: ID!
+  cancelledBy: Bytes!
+  timestamp: BigInt!
+  ledgerSequence: BigInt!
+  txHash: Bytes!
+}
+
+"""
+One `AdminTransferExecutedEvent`: the proposed new admin accepted the transfer
+and `ADMIN_KEY` now points at `new_admin` (Issue #195). Topic:
+`admin_transfer_executed_event`. `new_admin` is the event topic. No `domain`
+field is emitted on this event.
+"""
+type AdminTransferExecutedEvent @entity(immutable: true) {
+  "Stable event id (Issue #283)."
+  id: ID!
+  newAdmin: Bytes!
+  previousAdmin: Bytes!
   timestamp: BigInt!
   ledgerSequence: BigInt!
   txHash: Bytes!

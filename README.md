@@ -236,7 +236,7 @@ make test          # Run unit tests
 make fuzz          # Run the invariant property fuzzing suite
 make bench         # Report CPU/memory cost per contract operation
 make build         # Build optimized WASM (via stellar contract build)
-make check         # fmt + clippy + test + build
+make check         # local-only full gate: fmt + clippy + test + build + docs + wasm-size
 make simulate-register CONTRACT_ID=$CONTRACT_ID STELLAR_ADDR=$STELLAR_ADDR
                    # Simulate register and print gas/fee fields (no --send)
 ```
@@ -246,8 +246,9 @@ The fuzzing suite drives randomized `register` / `verify` / `revoke_verification
 invariants in [docs/REGISTRY_INVARIANTS.md](docs/REGISTRY_INVARIANTS.md) after every
 step. Seeds come from the checked-in corpus `tests/fuzz/seeds.txt`, so failures
 replay deterministically; override with `make fuzz FUZZ_SEEDS=0x1,0x2,0x3,0x4`
-(at least 4 seeds). `make fuzz` fails if no fuzz tests executed, and CI runs it
-on every PR.
+(at least 4 seeds). `make fuzz` fails if no fuzz tests executed. It is a
+local-only target — `.github/workflows/ci.yml` does not run it; see the CI job
+table in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ### Devcontainer / Codespaces
 

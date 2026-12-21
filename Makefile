@@ -24,6 +24,8 @@ CURSOR_SOAK_ITERATIONS ?= 512
 REGISTER_VERIFY_SOAK_ITERATIONS ?= 100
 BENCH_OUT   ?= bench-results.txt
 NORM_BENCH_OUT ?= bench-username-normalization.txt
+MAX_USERNAME_BENCH_OUT ?= bench-max-username-register.txt
+SIMULATE_PAUSE_FLAGS ?=
 REGISTER_BUDGET_CPU_MAX ?= 25000000
 REGISTER_BUDGET_MEM_MAX ?= 300000
 BINDINGS_DIR ?= bindings/typescript
@@ -41,16 +43,18 @@ FUTURENET_IDENTITY ?= $(SOURCE)
 FUTURENET_DRY_RUN ?= false
 
 .PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify \
-	bench-register-budget fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
+	bench-register-budget bench-max-username simulate-pause-flow testnet-checklist check-make-targets \
+	fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
 	test-homoglyph test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
-	test-trustbridge-client test-simulate-pause test-event-indexer \
+	test-trustbridge-client test-simulate-pause test-simulate-register test-bulk-verify test-validate-registry test-event-indexer test-bulk-revoke \
+	simulate-register simulate-register-max simulate-register-compare \
 	bindings-golden bench-batch-register-budget bench-pending-reverify bench-budget-ci \
 	bench-update-samples abi abi-entrypoints-golden abi-check storage-check wasm-hash-pin wasm-hash-update wasm-hash-pin-test \
 	deploy-testnet deploy-mainnet bindings bindings-build invoke-version require-contract-id \
 	invoke-register invoke-lookup invoke-init invoke-stats invoke-health invoke-health-probes \
-	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry dr-test \
-	test-futurenet-smoke assert-build invoke-verify invoke-revoke-verification \
+	install-target invoke-extend-ttl ttl-keeper export-registry validate-registry payout-allowlist dr-test \
+	test-futurenet-smoke test-deploy assert-build invoke-verify invoke-revoke-verification \
 	invoke-get-all-registered invoke-export-paginated invoke-public-paginated invoke-remove \
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
@@ -73,7 +77,7 @@ build-legacy: install-target ## Build with cargo directly (wasm32-unknown-unknow
 test: ## Run unit tests
 	cargo test
 
-test-homoglyph: ## Run the homoglyph_corpus security regression suite (CI blocking step)
+test-homoglyph: ## Run the homoglyph_corpus security regression suite (local-only; not run in CI)
 	cargo test --test homoglyph_corpus
 
 test-rehearsal: build ## Run protocol-upgrade rehearsal (requires pre-built WASM)
@@ -147,6 +151,18 @@ test-trustbridge-client: ## Test the Python operator client's Stellar CLI succes
 test-simulate-pause: ## Test pause rehearsal validation, mainnet guard, and cleanup with a stub Stellar CLI
 	bash scripts/test_simulate_pause.sh
 
+test-bulk-verify: ## Test bulk_verify.sh batching, duplicates, failures, and fallback with a stub Stellar CLI
+	bash scripts/test_bulk_verify.sh
+
+test-validate-registry: ## Test validate_registry.sh mismatch reporting and exit codes with a stub Stellar CLI
+	bash scripts/test_validate_registry.sh
+
+test-simulate-register: ## Test simulate-register validation, mainnet guard, and --send=no with a stub Stellar CLI
+	bash scripts/test_simulate_register.sh
+
+test-bulk-revoke: ## Test bulk_revoke.sh happy path, dry-run, error handling, and mainnet guard with a stub Stellar CLI
+	bash scripts/test_bulk_revoke.sh
+
 storage-check: storage-keys-check storage-footprint-check storage-rent-check storage-rent-estimator ## Run all storage key, footprint budget, and rent checks (Issue #762)
 
 storage-help-check: ## Verify make help documents all CI storage check targets
@@ -165,6 +181,25 @@ bench-export: ## Write export CPU benchmark results to $(BENCH_OUT)
 bench-username: ## Write username case-normalization benchmark results to $(NORM_BENCH_OUT)
 	cargo test test_bench_username_case_normalization -- --nocapture --test-threads=1 | tee $(NORM_BENCH_OUT)
 	@echo "Benchmark results written to $(NORM_BENCH_OUT)"
+
+bench-max-username: ## Write max-length username register benchmark results to $(MAX_USERNAME_BENCH_OUT)
+	cargo test test_bench_max_length_username_register -- --nocapture --test-threads=1 | tee $(MAX_USERNAME_BENCH_OUT)
+	@echo "Benchmark results written to $(MAX_USERNAME_BENCH_OUT)"
+
+simulate-pause-flow: ## Simulate pause/unpause flow against CONTRACT_ID (NETWORK, SOURCE)
+	CONTRACT_ID=$(CONTRACT_ID) NETWORK=$(NETWORK) SOURCE=$(SOURCE) STELLAR=$(STELLAR) \
+		./scripts/simulate_pause.sh $(CONTRACT_ID) $(NETWORK) $(SOURCE) $(SIMULATE_PAUSE_FLAGS)
+
+testnet-checklist: ## Run the testnet smoke checklist (see docs/TESTNET_CHECKLIST.md)
+	@echo "Testnet checklist: docs/TESTNET_CHECKLIST.md"
+	@echo "Run the numbered steps in order; this target verifies the local prerequisites."
+	@test -n "$(CONTRACT_ID)" || { echo "ERROR: CONTRACT_ID is required (set CONTRACT_ID=...)." >&2; exit 2; }
+	@test "$(NETWORK)" = "testnet" || { echo "ERROR: NETWORK must be testnet for the testnet checklist (got '$(NETWORK)')." >&2; exit 2; }
+	@test -n "$(SOURCE)" || { echo "ERROR: SOURCE is required (set SOURCE=...)." >&2; exit 2; }
+	@echo "OK: testnet checklist prerequisites satisfied (CONTRACT_ID=$(CONTRACT_ID), NETWORK=$(NETWORK), SOURCE=$(SOURCE))."
+
+check-make-targets: ## Fail when docs reference a make target that does not exist
+	bash scripts/check_make_targets.sh
 
 bench-double-verify: ## Report CPU/memory cost of double-verify rejection vs successful verify
 	cargo test test_bench_double_verify_rejection -- --nocapture --test-threads=1
@@ -319,7 +354,13 @@ test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden a
 event-topics-message-test: ## Pin the collision failure message format (Issue #794)
 	bash scripts/test_check_event_topics_message.sh
 
-check: fmt lint error-codes version-parity-check event-topics test-event-indexer event-topics-message-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause ## Run full local quality gate
+bench-regression-test: ## Test threshold logic of check_bench_regression.sh (Issue #1049)
+	bash scripts/test_check_bench_regression.sh
+
+version-parity-test: ## Test check_version_parity.sh against fixture version files (Issue #1052)
+	bash scripts/test_check_version_parity.sh
+
+check: fmt lint error-codes version-parity-check version-parity-test event-topics test-event-indexer event-topics-message-test bench-regression-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-validate-registry test-deploy test-bulk-revoke ## Run full local quality gate
 
 wasm-hash-pin-test: ## Automated tests for wasm-hash.pin verification logic and WASM_HASH_STRICT modes (Issue #759)
 	bash scripts/test_wasm_hash_pin.sh
@@ -380,7 +421,7 @@ deploy-testnet: build ## Deploy to Stellar Testnet
 deploy-mainnet: build ## Deploy to Stellar Mainnet (requires explicit ADMIN and CONFIRM_MAINNET=yes)
 	@if [ -z "$(ADMIN)" ]; then echo "Set ADMIN to the G-address of the contract admin."; exit 1; fi
 	@if [ "$(CONFIRM_MAINNET)" != "yes" ]; then echo "ERROR: CONFIRM_MAINNET=yes is required for mainnet deployment to prevent accidental mainnet deploys."; exit 1; fi
-	NETWORK=mainnet ADMIN=$(ADMIN) ./scripts/deploy.sh
+	NETWORK=mainnet ADMIN=$(ADMIN) CONFIRM_MAINNET=$(CONFIRM_MAINNET) WASM_HASH_STRICT=$(WASM_HASH_STRICT) ./scripts/deploy.sh
 
 require-contract-id:
 	@if [ -z "$(CONTRACT_ID)" ]; then \
@@ -419,6 +460,24 @@ invoke-register: require-contract-id ## Register a GitHub username (GITHUB_USER,
 		-- register \
 		--github-username $(GITHUB_USER) \
 		--stellar-address $(STELLAR_ADDR)
+
+simulate-register: require-contract-id ## Simulate register (baseline username) with --send=no (STELLAR_ADDR required)
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh baseline "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
+
+simulate-register-max: require-contract-id ## Simulate register (39-char username) with --send=no (STELLAR_ADDR required)
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh max "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
+
+simulate-register-compare: require-contract-id ## Simulate baseline + max-length register and write simulate-register-results.txt
+	@if [ -z "$(STELLAR_ADDR)" ]; then \
+		echo "ERROR: set STELLAR_ADDR=<G...> for this target."; exit 1; \
+	fi
+	STELLAR="$(STELLAR)" ./scripts/simulate_register.sh compare "$(CONTRACT_ID)" "$(STELLAR_ADDR)" "$(NETWORK)" "$(SOURCE)" $(if $(filter yes,$(CONFIRM_MAINNET)),--i-understand-mainnet,)
 
 invoke-lookup: require-contract-id ## Look up a GitHub username (read-only simulation)
 	$(STELLAR) contract invoke \
@@ -681,6 +740,9 @@ test-demo-e2e: ## Offline happy/failure tests for scripts/demo_e2e.sh
 
 test-futurenet-smoke: ## Offline smoke-script test (dry-run, happy path, and failure paths)
 	./scripts/test_futurenet_smoke.sh
+
+test-deploy: ## Offline tests for deploy.sh network guards and argument handling
+	bash scripts/test_deploy.sh
 network-params: ## Print RPC, passphrase, and funding parameters for NETWORK (fails on unknown NETWORK)
 	@case "$(NETWORK)" in \
 	  testnet)   echo "NETWORK=testnet";   echo "RPC_URL=https://soroban-testnet.stellar.org"; echo "PASSPHRASE=Test SDF Network ; September 2015"; echo "FRIENDBOT=https://friendbot.stellar.org" ;; \
@@ -696,6 +758,11 @@ ttl-keeper: require-contract-id ## Extend TTL for all registry records — see d
 		./scripts/ttl_keeper.sh \
 		$(if $(filter true,$(TTL_KEEPER_DRY_RUN)),--dry-run,) \
 		$(if $(TTL_KEEPER_BATCH_SIZE),--batch-size $(TTL_KEEPER_BATCH_SIZE),)
+
+payout-allowlist: ## Generate verified-only payout allowlist CSV (NETWORK, CONTRACT_ID, SOURCE=default, EXPORT_FILE/OUTPUT_FILE)
+	@test -n "$(strip $(CONTRACT_ID))" || { echo "ERROR: CONTRACT_ID is required (make payout-allowlist NETWORK=testnet CONTRACT_ID=C...)" >&2; exit 1; }
+	@test -n "$(strip $(NETWORK))" || { echo "ERROR: NETWORK is required (testnet|futurenet|mainnet)" >&2; exit 1; }
+	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/payout_allowlist.sh
 
 export-registry: require-contract-id ## Export full registry to JSON (admin) — see docs/DEPLOYMENT.md#registry-export--import (SOURCE=admin, CONTRACT_ID, EXPORT_FILE)
 	CONTRACT_ID=$(CONTRACT_ID) SOURCE=$(SOURCE) NETWORK=$(NETWORK) OUTPUT_FILE=$(EXPORT_FILE) ./scripts/export_registry.sh
