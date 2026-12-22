@@ -100,7 +100,7 @@ expect_failure() {
   shift
   local output status=0
   output="$(run_bulk "$@" 2>&1)" || status=$?
-  if ((status == 0)) || ! grep -qF "$expected" <<<"$output"; then
+  if ((status == 0)) || ! grep -qF -- "$expected" <<<"$output"; then
     echo "FAIL: expected failure containing '$expected'; got status $status: $output" >&2
     exit 1
   fi
@@ -184,7 +184,7 @@ fi
 : > "$MOCK_LOG"
 printf 'alice\nbob\n' > "$TMP_DIR/fail.txt"
 status=0
-output="$(MOCK_BATCH_FAIL=1 run_bulk --file "$TMP_DIR/fail.txt")" || status=$?
+output="$(MOCK_BATCH_FAIL=1 run_bulk --file "$TMP_DIR/fail.txt" 2>&1)" || status=$?
 if ((status == 0)); then
   echo "FAIL: hard batch failure should exit non-zero" >&2
   exit 1
@@ -198,7 +198,7 @@ fi
 : > "$MOCK_LOG"
 printf 'alice\nbob\n' > "$TMP_DIR/fail2.txt"
 status=0
-output="$(MOCK_BATCH_FAIL=1 run_bulk --file "$TMP_DIR/fail2.txt" --continue-on-error)" || status=$?
+output="$(MOCK_BATCH_FAIL=1 run_bulk --file "$TMP_DIR/fail2.txt" --continue-on-error 2>&1)" || status=$?
 if ((status == 0)); then
   echo "FAIL: hard batch failure should still exit non-zero with --continue-on-error" >&2
   exit 1
@@ -241,4 +241,137 @@ if ! grep -q "Dry-run:   3" <<<"$output"; then
   exit 1
 fi
 
-echo "PASS: bulk_verify.sh validation, happy path, duplicates, unregistered, failures, batching, and fallback"
+# ---------- mainnet guard: non-interactive without --yes is refused ----------
+: > "$MOCK_LOG"
+status=0
+output="$(printf 'yes\n' | bash "$ROOT/scripts/bulk_verify.sh" \
+  --contract "$VALID_CONTRACT_ID" \
+  --source admin-identity \
+  --network mainnet \
+  --pace-ms 0 \
+  --file "$TMP_DIR/happy.txt" 2>&1)" || status=$?
+if ((status == 0)) || ! grep -qF "non-interactive mainnet bulk verify requires --yes" <<<"$output"; then
+  echo "FAIL: non-interactive mainnet without --yes must fail: status=$status output=$output" >&2
+  exit 1
+fi
+if [[ -s "$MOCK_LOG" ]]; then
+  echo "FAIL: refused non-interactive mainnet run must not invoke Stellar CLI" >&2
+  exit 1
+fi
+
+# ---------- mainnet guard: interactive TTY 'no' aborts without calling CLI ----------
+: > "$MOCK_LOG"
+TTY_NO_AUDIT="$TMP_DIR/tty-no-audit.log"
+status=0
+output="$(python3 - "$ROOT/scripts/bulk_verify.sh" "$VALID_CONTRACT_ID" "$TMP_DIR/happy.txt" "$TTY_NO_AUDIT" <<'PY'
+import os, pty, subprocess, sys
+script, cid, fpath, audit = sys.argv[1:5]
+master, slave = pty.openpty()
+proc = subprocess.Popen(
+    ["bash", script, "--contract", cid, "--source", "admin-identity", "--network", "mainnet", "--pace-ms", "0", "--file", fpath, "--audit-log", audit],
+    stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+)
+os.close(slave)
+buf = b""
+sent = False
+while True:
+    try:
+        chunk = os.read(master, 1024)
+        if not chunk:
+            break
+        buf += chunk
+        if not sent and b"confirm mainnet bulk verify" in buf:
+            os.write(master, b"no\n")
+            sent = True
+    except OSError:
+        break
+os.close(master)
+rc = proc.wait()
+sys.stdout.write(buf.decode("utf-8", "replace"))
+sys.exit(rc)
+PY
+)" || status=$?
+if ((status == 0)) || ! grep -qF "Aborted." <<<"$output"; then
+  echo "FAIL: interactive mainnet 'no' must abort: status=$status output=$output" >&2
+  exit 1
+fi
+if [[ -s "$MOCK_LOG" ]]; then
+  echo "FAIL: aborted interactive mainnet run must not invoke Stellar CLI" >&2
+  exit 1
+fi
+
+# ---------- mainnet guard: --yes succeeds and logs confirmation in audit log ----------
+: > "$MOCK_LOG"
+MAINNET_YES_AUDIT="$TMP_DIR/mainnet-yes-audit.log"
+output="$(bash "$ROOT/scripts/bulk_verify.sh" \
+  --contract "$VALID_CONTRACT_ID" \
+  --source admin-identity \
+  --network mainnet \
+  --yes \
+  --pace-ms 0 \
+  --file "$TMP_DIR/happy.txt" \
+  --audit-log "$MAINNET_YES_AUDIT")"
+if ! grep -q "Verified:  3" <<<"$output" || [[ "$(grep -c '^batch_verify ' "$MOCK_LOG")" != "1" ]]; then
+  echo "FAIL: mainnet --yes should verify batch: $output" >&2
+  exit 1
+fi
+if ! grep -q '"scope":"mainnet_guard","target":"mainnet","network":"mainnet","result":"confirmed","detail":"confirmed via --yes"' "$MAINNET_YES_AUDIT"; then
+  echo "FAIL: mainnet --yes confirmation missing from audit log: $(cat "$MAINNET_YES_AUDIT")" >&2
+  exit 1
+fi
+
+# ---------- mainnet guard: interactive TTY 'yes' succeeds and logs confirmation ----------
+: > "$MOCK_LOG"
+TTY_YES_AUDIT="$TMP_DIR/tty-yes-audit.log"
+output="$(python3 - "$ROOT/scripts/bulk_verify.sh" "$VALID_CONTRACT_ID" "$TMP_DIR/happy.txt" "$TTY_YES_AUDIT" <<'PY'
+import os, pty, subprocess, sys
+script, cid, fpath, audit = sys.argv[1:5]
+master, slave = pty.openpty()
+proc = subprocess.Popen(
+    ["bash", script, "--contract", cid, "--source", "admin-identity", "--network", "mainnet", "--pace-ms", "0", "--file", fpath, "--audit-log", audit],
+    stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+)
+os.close(slave)
+buf = b""
+sent = False
+while True:
+    try:
+        chunk = os.read(master, 1024)
+        if not chunk:
+            break
+        buf += chunk
+        if not sent and b"confirm mainnet bulk verify" in buf:
+            os.write(master, b"yes\n")
+            sent = True
+    except OSError:
+        break
+os.close(master)
+rc = proc.wait()
+sys.stdout.write(buf.decode("utf-8", "replace"))
+sys.exit(rc)
+PY
+)"
+if ! grep -q "Verified:  3" <<<"$output" || [[ "$(grep -c '^batch_verify ' "$MOCK_LOG")" != "1" ]]; then
+  echo "FAIL: interactive mainnet 'yes' should verify batch: $output" >&2
+  exit 1
+fi
+if ! grep -q '"scope":"mainnet_guard","target":"mainnet","network":"mainnet","result":"confirmed","detail":"confirmed interactively"' "$TTY_YES_AUDIT"; then
+  echo "FAIL: interactive mainnet confirmation missing from audit log: $(cat "$TTY_YES_AUDIT")" >&2
+  exit 1
+fi
+
+# ---------- mainnet guard: --dry-run on mainnet requires no --yes and sends nothing ----------
+: > "$MOCK_LOG"
+output="$(bash "$ROOT/scripts/bulk_verify.sh" \
+  --contract "$VALID_CONTRACT_ID" \
+  --source admin-identity \
+  --network mainnet \
+  --dry-run \
+  --pace-ms 0 \
+  --file "$TMP_DIR/happy.txt")"
+if [[ -s "$MOCK_LOG" ]] || ! grep -q "Dry-run:   3" <<<"$output"; then
+  echo "FAIL: mainnet --dry-run without --yes should succeed without calling CLI: $output" >&2
+  exit 1
+fi
+
+echo "PASS: bulk_verify.sh validation, happy path, duplicates, unregistered, failures, batching, fallback, and mainnet guard"

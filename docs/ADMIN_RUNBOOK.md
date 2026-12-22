@@ -375,13 +375,18 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
 ```bash
 CONTRACT_ID="$CONTRACT_ID" SOURCE=admin NETWORK="$NETWORK" \
   ./scripts/bulk_verify.sh --file usernames.txt \
-  [--dry-run] [--batch-size 25] [--pace-ms 500] \
+  [--dry-run] [--yes] [--batch-size 25] [--pace-ms 500] \
   [--audit-log verify-audit.log] [--continue-on-error] [--no-batch]
 ```
 
 - Reads usernames one per line (blank lines and `#` comments ignored) and
   calls `batch_verify` in pages of `--batch-size` (default and ceiling 25 =
   `MAX_WRITE_BATCH`).
+- **Mainnet guard:** when `--network mainnet` is passed without `--dry-run`,
+  non-interactive runs without `--yes` exit immediately with an error before
+  submitting any transaction. Interactive runs without `--yes` prompt for
+  `yes`; once confirmed (via `--yes` or prompt), a `scope="mainnet_guard"`
+  confirmation record is written to stdout and `--audit-log`.
 - **Fallback:** if the deployed contract has no `batch_verify`, the script
   detects the CLI error on the first call, prints a note, and finishes the
   run with per-username `verify`. Force this with `--no-batch`.

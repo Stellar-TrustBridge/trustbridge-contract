@@ -10,13 +10,19 @@
 # Usage:
 #   ./scripts/bulk_verify.sh --file usernames.txt \
 #       --contract C... --source admin-identity --network testnet \
-#       [--dry-run] [--pace-ms 500] [--audit-log audit.log] [--continue-on-error] \
+#       [--dry-run] [--yes] [--pace-ms 500] [--audit-log audit.log] [--continue-on-error] \
 #       [--batch-size 25] [--no-batch]
 #
 # Required env (or flags):
 #   CONTRACT_ID  — deployed contract C-address
 #   SOURCE       — Stellar CLI identity (must be admin or Verifier role)
 #   NETWORK      — testnet | futurenet | mainnet (never defaults to mainnet)
+#
+# Safety rules:
+#   - NETWORK never defaults to mainnet; explicit --network mainnet required.
+#   - Non-interactive mainnet runs without --yes are refused before any call.
+#   - Interactive mainnet runs without --yes prompt for 'yes' and record the
+#     confirmation in the audit log (scope="mainnet_guard", result="confirmed").
 #
 # Auth:
 #   SOURCE must be initialized as admin or hold Role::Verifier on the contract.
@@ -38,7 +44,7 @@
 #   to 1000–2000 ms for large runs or when hitting HTTP 429 responses.
 #
 # Audit log format (one JSON-like line per batch or username):
-#   {"timestamp":"<ISO-8601>","scope":"batch|username","target":"<u|list>","network":"<n>","result":"ok|partial|error|dry-run","detail":"<msg>"}
+#   {"timestamp":"<ISO-8601>","scope":"batch|username|mainnet_guard","target":"<u|list|mainnet>","network":"<n>","result":"ok|partial|error|dry-run|confirmed","detail":"<msg>"}
 
 set -euo pipefail
 
@@ -48,6 +54,7 @@ CONTRACT_ID="${CONTRACT_ID:-}"
 SOURCE="${SOURCE:-default}"
 NETWORK="${NETWORK:-}"
 DRY_RUN=false
+CONFIRM=false
 CONTINUE_ON_ERROR=false
 PACE_MS="${PACE_MS:-500}"
 AUDIT_LOG=""
@@ -69,6 +76,7 @@ while [[ $# -gt 0 ]]; do
         --source)            SOURCE="$2";            shift 2 ;;
         --network)           NETWORK="$2";           shift 2 ;;
         --dry-run)           DRY_RUN=true;           shift ;;
+        --yes)               CONFIRM=true;           shift ;;
         --continue-on-error) CONTINUE_ON_ERROR=true; shift ;;
         --pace-ms)           PACE_MS="$2";           shift 2 ;;
         --batch-size)        BATCH_SIZE="$2";        shift 2 ;;
@@ -98,6 +106,25 @@ log_audit() {
     [[ -n "$AUDIT_LOG" ]] && echo "$line" >> "$AUDIT_LOG"
 }
 
+# Explicit mainnet guard: require --yes or interactive TTY confirmation
+if [[ "$NETWORK" = "mainnet" && "$DRY_RUN" = false ]]; then
+    if [[ "$CONFIRM" = true ]]; then
+        log_audit "mainnet_guard" "mainnet" "confirmed" "confirmed via --yes"
+    else
+        if [[ ! -t 0 ]]; then
+            echo "ERROR: non-interactive mainnet bulk verify requires --yes." >&2
+            exit 1
+        fi
+        echo "WARNING: You are about to bulk-verify on MAINNET."
+        read -r -p "Type 'yes' to confirm mainnet bulk verify: " ans
+        if [[ "$ans" != "yes" ]]; then
+            echo "Aborted."
+            exit 1
+        fi
+        log_audit "mainnet_guard" "mainnet" "confirmed" "confirmed interactively"
+    fi
+fi
+
 invoke() {
     # Run `stellar contract invoke -- <args...>`, capturing combined output in
     # the global `output` and the return code in `rc`.
@@ -118,7 +145,11 @@ looks_like_missing_fn() {
     grep -qiE 'unrecognized subcommand|unexpected argument|no such|not found|MissingValue.*batch_verify|unknown (function|method)' <<<"$1"
 }
 
-pace() { [[ ${PACE_MS:-0} -gt 0 ]] && sleep "$PACE_S"; }
+pace() {
+    if [[ ${PACE_MS:-0} -gt 0 ]]; then
+        sleep "$PACE_S"
+    fi
+}
 
 # ---------- collect usernames ----------
 USERNAMES=()
@@ -208,7 +239,7 @@ verify_batch() {
     fi
 
     local ok
-    ok=$(grep -o '"successful"[^0-9]*[0-9]\+' <<<"$output" | grep -o '[0-9]\+$' | head -1 || true)
+    ok=$(grep -Eo '"?successful"?[^0-9]*[0-9]+' <<<"$output" | grep -Eo '[0-9]+$' | head -1 || true)
     [[ -z "$ok" ]] && ok=${#batch[@]}   # older CLI printing: assume full success on rc 0
     local miss=$(( ${#batch[@]} - ok ))
     SUCCESS=$((SUCCESS + ok))
