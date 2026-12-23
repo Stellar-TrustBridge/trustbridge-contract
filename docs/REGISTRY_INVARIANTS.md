@@ -222,6 +222,43 @@ timestamp, re-verify writes a fresh timestamp, expiry is computed from the new
 value, and failure paths (`NotVerified` revoke / `NotRegistered` verify) leave
 no timestamp behind.
 
+### Verification expiry window (Issue #1080)
+
+`config_verification(caller, attestation, expires_in, threshold)` stores the
+window that `get_verification_expiry`, `is_verification_active`, and the
+payout lookup `get_address_if_verified` all read:
+
+- **Expiry instant:** `get_verification_expiry(u) == verified_at + expires_in`
+  (saturating), where `verified_at` is the ledger time of the last successful
+  `verify()`. It is `None` when expiry cannot apply: not registered, not
+  verified, revoked, no config, or `expires_in == 0`. It reports the deadline
+  even after it has passed.
+- **Boundary:** a verification is active while `now < verified_at + expires_in`.
+  At the exact expiry second it is expired: `is_verification_active` is
+  `false` and `get_address_if_verified` returns `NotVerified` (code 6), so an
+  expired verification stops resolving a payout address. The raw
+  `ContributorRecord.verified` flag from `get_address` is **not** cleared
+  (expiry is lazy), so payout tooling must never read it directly.
+- **Config applies to all verifications:** the window is read at query time,
+  not copied at verify time. Configuring it applies to every verification,
+  including ones made before `config_verification` was called — a
+  verification older than the window stops paying out immediately.
+- **One-shot, admin-only config:** `config_verification` is admin-only
+  (`NotAuthorized` for anyone else), refused while paused (`Paused`) or before
+  `initialize` (`NotInitialized`), and can be called only once
+  (`AlreadyInitialized` afterwards; the stored window is unchanged). A
+  rejected call stores no configuration. `get_verification_config` returns
+  `None` until the first successful call.
+- **Renewal:** re-verifying after expiry writes a new `verified_at`, so the
+  next deadline is computed from the new verification time.
+
+Regression coverage, entirely through the generated contract client:
+`tests/verification_expiry.rs`.
+
+```bash
+cargo test --test verification_expiry
+```
+
 ### Verification carry-over rule
 
 Re-registering an existing username keeps `verified == true` **only** when the

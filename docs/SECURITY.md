@@ -2,7 +2,7 @@
 
 Security considerations for **trustbridge-contract**.
 
-Related docs: [README](../README.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DEPLOYMENT](DEPLOYMENT.md) · [ADMIN_RUNBOOK](ADMIN_RUNBOOK.md)
+Related docs: [README](../README.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DEPLOYMENT](DEPLOYMENT.md) · [ADMIN_RUNBOOK](ADMIN_RUNBOOK.md) · [SECURITY_POLINRIDER](SECURITY_POLINRIDER.md)
 
 ---
 
@@ -96,6 +96,15 @@ root impact are pinned by
 | Username squatting policy | Social/process layer; contract allows first-come registration |
 | Admin key compromise | Operational security; use multisig for admin address |
 | GitHub username changes | Off-chain mapping updates; may require re-registration |
+
+### Repository supply-chain scanning (PolinRider)
+
+The repository is checked by a read-only malware scanner for PolinRider
+supply-chain indicators (obfuscated loaders, fake font payloads, `folderOpen`
+tasks). What it flags, the required CI check, how to run it locally, and how
+to handle a finding are in
+[SECURITY_POLINRIDER.md](SECURITY_POLINRIDER.md) — read it before re-running
+or bypassing a scanner failure.
 
 ---
 

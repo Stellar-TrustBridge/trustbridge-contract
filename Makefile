@@ -59,7 +59,7 @@ FUTURENET_DRY_RUN ?= false
 	invoke-set-paused invoke-batch-remove invoke-set-batch-remove-threshold \
 	invoke-get-batch-remove-threshold invoke-propose-batch-remove invoke-execute-batch-remove \
 	invoke-cancel-batch-remove invoke-get-pending-batch-remove storage-help-check network-params \
-	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export test-export-registry demo-e2e test-demo-e2e
+	xdr-fixtures diff-test version-parity-check fixture-pairing fixture-pairing-self-test test-payout-allowlist test-verify-merkle-export test-export-registry test-export-registry-sh scripts-readme-check docs-index-check test-verification-expiry demo-e2e test-demo-e2e
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
@@ -76,6 +76,9 @@ build-legacy: install-target ## Build with cargo directly (wasm32-unknown-unknow
 
 test: ## Run unit tests
 	cargo test
+
+test-verification-expiry: ## Run contract-client tests for verification expiry and get_verification_config (Issue #1080)
+	cargo test --test verification_expiry
 
 test-homoglyph: ## Run the homoglyph_corpus security regression suite (local-only; not run in CI)
 	cargo test --test homoglyph_corpus
@@ -104,6 +107,9 @@ test-verify-merkle-export: ## Run offline Merkle export verifier regression test
 
 test-export-registry: ## Run offline registry exporter regression tests (stdlib only)
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_export_registry.py
+
+test-export-registry-sh: ## Offline tests for export_registry.sh with a stub Stellar CLI (needs python3 + jq; no network)
+	PYTHONDONTWRITEBYTECODE=1 bash scripts/test_export_registry_sh.sh
 
 fixture-pairing: ## Require Rust/TypeScript differential fixture changes to ship together
 	bash scripts/check_fixture_pairing.sh "$(BASE_REF)"
@@ -368,6 +374,14 @@ bench-regression-test: ## Test threshold logic of check_bench_regression.sh (Iss
 
 version-parity-test: ## Test check_version_parity.sh against fixture version files (Issue #1052)
 	bash scripts/test_check_version_parity.sh
+
+scripts-readme-check: ## Fail when a scripts/*.sh or scripts/*.py is not listed in scripts/README.md (Issue #1089)
+	bash scripts/test_check_scripts_readme.sh
+	bash scripts/check_scripts_readme.sh
+
+docs-index-check: ## Fail when a docs/*.md file is not linked from docs/README.md (Issue #1091)
+	bash scripts/test_check_docs_index.sh
+	bash scripts/check_docs_index.sh
 
 check: fmt lint error-codes version-parity-check version-parity-test event-topics test-event-indexer event-topics-message-test bench-regression-test wasm-hash-pin-test subgraph-parity abi-check changelog-abi-check test build docs-check wasm-size storage-help-check storage-footprint-check storage-rent-check storage-rent-estimator test-trustbridge-client test-simulate-pause test-validate-registry test-deploy test-bulk-revoke ## Run full local quality gate
 
