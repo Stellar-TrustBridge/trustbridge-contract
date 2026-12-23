@@ -488,6 +488,45 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
   for the full atomicity, dry-run-write, and pending-flag guarantees, and
   `tests/repair_index.rs` for the automated proof (`cargo test --test repair_index`).
 
+#### `set_audit_config` / `get_audit_config` — audit trail settings (Issue #1084)
+
+```bash
+# Public read: current config, or the defaults if never set.
+stellar contract invoke --id "$CONTRACT_ID" --network "$NETWORK" \
+  -- get_audit_config
+
+# Admin-only write.
+stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$NETWORK" --send=yes \
+  -- set_audit_config --caller "$ADMIN" --enabled true --max_events 100 --log_unauthorized true
+```
+
+- **Defaults** (before any `set_audit_config`): `enabled=true`,
+  `max_events=1000`, `log_unauthorized=true`. `get_audit_config` needs no auth
+  and returns these defaults even before `initialize`.
+- **Auth:** contract admin only. Any other caller gets `NotAuthorized` (code
+  3), the stored config is unchanged, no `AuditConfigChangedEvent` is emitted,
+  and the attempt is logged as `UnauthorizedAttempt` (details
+  `"set_audit_config"`) under the *current* config. Before `initialize` the
+  call fails with `NotInitialized` (code 2). It is not pause-gated.
+- **`max_events` bounds:** the value is stored as given, but the ring-buffer
+  capacity used on every write is `max_events` clamped to
+  `1..=MAX_AUDIT_LOG_ENTRIES` (100). `0` behaves as `1` (never "keep nothing");
+  anything above 100, including the 1000 default, behaves as 100. There is no
+  error for out-of-range values, so read back `get_audit_config` and
+  `get_audit_logs` after a change.
+- **Rotation:** lowering `max_events` trims the oldest entries right away,
+  because the call itself appends an `AuditConfigChanged` entry. For example,
+  setting `max_events=3` leaves the two newest earlier entries plus the
+  `AuditConfigChanged` entry. Trimmed entries are gone from the contract;
+  export `get_audit_logs` first if you need them. `get_audit_stats` counters
+  are cumulative and are not reset by rotation.
+- **Event:** a successful call emits `AuditConfigChangedEvent` with topic
+  `admin` and data `{enabled, max_events, log_unauthorized, timestamp}`. The
+  `AuditConfigChanged` log entry is written even when the call sets
+  `enabled=false`, so switching the trail off always leaves a trace.
+- Tests: `tests/audit_config.rs`, run with `make test-audit-config`
+  (`cargo test --test audit_config`).
+
 #### `set_bot_status` — flag / unflag a CI account
 
 ```bash
@@ -912,19 +951,87 @@ make payout-allowlist NETWORK=testnet CONTRACT_ID=C... [SOURCE=default] [EXPORT_
 # Direct script (same behavior):
 CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" \
   ./scripts/payout_allowlist.sh [--output allowlist.csv] \
-  [--include-unverified] [--include-bots]
+  [--include-unverified] [--include-bots] [--include-invalid-addresses]
 ```
 
 - Pages the **unauthenticated** `get_public_paginated` read — no admin key;
   `SOURCE` can be any funded identity (defaults to `default`).
-- Writes `payout-allowlist-<network>.csv` (or `OUTPUT_FILE`/`--output`) with columns
-  `github_username,payout_address,stellar_address,verified,registered_at`
-  (`payout_address` falls back to `stellar_address` when unset).
-- **Verified-only by default:** unverified registrations and records flagged
-  `is_bot` are excluded so a squatter or CI account is never paid. Opt back in
-  with `--include-unverified` / `--include-bots`.
+- Writes `payout-allowlist-<network>.csv` (or `OUTPUT_FILE`/`--output`).
+  `PAGE_LIMIT`/`--page-limit` sets records per page (default `100`).
 - Read-only; pagination completeness is enforced (a stalled cursor aborts).
   Payment submission is out of scope.
+
+##### CSV format (Issue #1093)
+
+The file is UTF-8, comma-separated, `\r\n` line endings, with one header row
+followed by one row per kept record, in registry index order. Columns are
+fixed and always in this order (`COLUMNS` in `scripts/payout_allowlist.py`):
+
+| # | Column | Value |
+|---|---|---|
+| 1 | `github_username` | Registered GitHub username, as stored on-chain. |
+| 2 | `payout_address` | Payout destination: the record's `payout_address`, or `stellar_address` when none is set. |
+| 3 | `stellar_address` | The registered Stellar address. |
+| 4 | `verified` | `true` or `false` (lower case) as read at export time; an expired verification reads `false`. |
+| 5 | `registered_at` | Ledger timestamp (Unix seconds) of registration. |
+
+Duplicate `payout_address` values are kept — each contributor gets its own
+row — so dedupe or flag them during review rather than assuming uniqueness.
+
+##### Skipped records and opt-in flags
+
+Records are checked in this order; a record is counted once, under the first
+rule that skips it:
+
+| Skipped by default | Reason | Opt-in flag |
+|---|---|---|
+| Unverified (`verified=false`, including expired verifications) | A squatter registration must never be paid. | `--include-unverified` |
+| Flagged as a CI bot (`is_bot`) | Bot accounts are not payout recipients. | `--include-bots` |
+| `payout_address` not a Stellar account ID (`^G[A-Z2-7]{55}$`) | The contract would reject it on `set_payout_address`; a payment to it would fail or be lost. | `--include-invalid-addresses` |
+
+Every run prints one summary line, which belongs in the payout ticket:
+
+```text
+Wrote 42 row(s) to payout-allowlist-testnet.csv (scanned 50, skipped 5 unverified, 2 bot, 1 invalid-address)
+```
+
+`scanned` equals rows written plus every skipped count. Use the opt-in flags
+only with explicit treasury sign-off, and record which flags were used.
+
+##### Formula escaping
+
+CSV quoting protects delimiters, not spreadsheet formula execution. Any
+string cell whose first non-whitespace character is `=`, `+`, `-` or `@` is
+written with a leading `'` (for example `=HYPERLINK(...)` becomes
+`'=HYPERLINK(...)`), so a username chosen by a registrant cannot run as a
+formula when the CSV is opened in Excel, LibreOffice or Google Sheets. This
+applies to every string column, including `payout_address` when
+`--include-invalid-addresses` is used. Numeric cells (`registered_at`) are not
+changed. A valid `G...` address never starts with these characters, so a
+`'`-prefixed cell in an address column means it was invalid and was only
+included by opt-in.
+
+When reading the CSV programmatically, strip a single leading `'` before any
+of `= + - @` to recover the on-chain value; never feed the escaped value back
+into a contract call.
+
+##### Verifying a CSV before payouts
+
+1. Regenerate on a trusted machine against the intended `NETWORK` and
+   `CONTRACT_ID`; never reuse an old file.
+2. Check the header is exactly
+   `github_username,payout_address,stellar_address,verified,registered_at`.
+3. Check the summary line: `scanned` matches `get_stats().total` and the
+   skipped counts are expected.
+4. Without opt-in flags, every row has `verified=true` and a `payout_address`
+   matching `^G[A-Z2-7]{55}$`; any cell starting with `'` needs investigation.
+5. Spot-check a sample of rows against
+   `stellar contract invoke ... -- get_public_paginated` for `payout_address`
+   and `verified`.
+6. Open the file in a spreadsheet only after the checks above, and never
+   remove the `'` prefixes before payment tooling reads it.
+
+Offline regression tests for all of the above: `make test-payout-allowlist`.
 
 **Treasury review checklist (before handoff):**
 - [ ] Confirm `NETWORK` and `CONTRACT_ID` match the intended deployment (no empty args; Makefile fails closed).

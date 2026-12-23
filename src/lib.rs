@@ -2260,8 +2260,10 @@ impl TrustBridgeContract {
     ///
     /// - `enabled` — globally enables or disables audit logging. When `false`,
     ///   `push_audit_entry` calls are no-ops (the audit log does not grow).
-    /// - `max_events` — ring-buffer size (capped to `MAX_AUDIT_LOG_ENTRIES`).
-    ///   Lowering it does not truncate existing entries until the next write.
+    /// - `max_events` — ring-buffer size. Stored as given; the capacity applied
+    ///   on each write is `max_events.clamp(1, MAX_AUDIT_LOG_ENTRIES)`, so `0`
+    ///   behaves as `1`. Lowering it trims the oldest entries immediately,
+    ///   because this call itself appends an `AuditConfigChanged` entry.
     /// - `log_unauthorized` — whether failed auth attempts are recorded as
     ///   `AuditEventType::UnauthorizedAttempt`. Set to `false` to suppress
     ///   spam from probing bots; the event counter in `AuditStats` still

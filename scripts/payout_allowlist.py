@@ -28,7 +28,9 @@ from pathlib import Path
 from trustbridge_client import StellarCLIError, TrustBridgeClient
 
 # Column order is aligned with the JSON export in export_registry.py, with the
-# payout destination added as the leading operational field.
+# payout destination added as the leading operational field. The operator-facing
+# description of this format lives in docs/ADMIN_RUNBOOK.md ("CSV format");
+# test_payout_allowlist.py fails if the two drift apart.
 COLUMNS = ["github_username", "payout_address", "stellar_address", "verified", "registered_at"]
 
 # Stable error codes emitted by the contract's set_payout_address mutation

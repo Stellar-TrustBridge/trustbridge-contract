@@ -16,9 +16,14 @@
 #   OUTPUT_FILE  — CSV path (default: payout-allowlist-<network>.csv)
 #   PAGE_LIMIT   — records per page (default: 100, the contract's MAX_PAGE_LIMIT)
 #
-# Extra flags are forwarded to payout_allowlist.py, e.g. --include-unverified.
+# Extra flags are forwarded to payout_allowlist.py. Skipped by default, each
+# with an opt-in flag: unverified records (--include-unverified), CI bots
+# (--include-bots), and payout addresses that are not G... account IDs
+# (--include-invalid-addresses).
 #
-# Output columns: github_username,payout_address,stellar_address,verified,registered_at
+# Output columns (fixed order): github_username,payout_address,stellar_address,verified,registered_at
+# String cells starting with = + - @ are prefixed with ' (formula escaping).
+# Full format and pre-payout checks: docs/ADMIN_RUNBOOK.md (Issue #1093).
 
 set -euo pipefail
 

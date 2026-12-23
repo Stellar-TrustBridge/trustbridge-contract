@@ -138,6 +138,54 @@ class PayoutAllowlistTests(unittest.TestCase):
         )
         self.assertEqual([row["github_username"] for row in rows], ["eligible"])
 
+    def test_leading_whitespace_before_formula_is_still_escaped(self):
+        self.assertEqual(payout_allowlist.safe_csv_cell("  @SUM(A1)"), "'  @SUM(A1)")
+        self.assertEqual(payout_allowlist.safe_csv_cell("-1+1"), "'-1+1")
+        self.assertEqual(payout_allowlist.safe_csv_cell("a=b"), "a=b")
+
+    def test_skip_rules_count_each_record_once_in_documented_order(self):
+        with patch("builtins.print") as printed:
+            rows = self.run_export(
+                [
+                    record("unverified-bot", verified=False, is_bot=True),
+                    record("bot-bad-address", payout="bad", is_bot=True),
+                    record("bad-address", payout="bad"),
+                    record("eligible"),
+                ]
+            )
+        self.assertEqual([row["github_username"] for row in rows], ["eligible"])
+        summary = printed.call_args[0][0]
+        self.assertIn(
+            "(scanned 4, skipped 1 unverified, 1 bot, 1 invalid-address)", summary
+        )
+
+
+class PayoutAllowlistDocsTests(unittest.TestCase):
+    """docs/ADMIN_RUNBOOK.md must describe the CSV the script writes (Issue #1093)."""
+
+    RUNBOOK = SCRIPT_DIR.parent / "docs" / "ADMIN_RUNBOOK.md"
+
+    def setUp(self):
+        self.text = self.RUNBOOK.read_text(encoding="utf-8")
+
+    def test_runbook_lists_columns_in_script_order(self):
+        self.assertIn(",".join(payout_allowlist.COLUMNS), self.text)
+        table_order = [
+            column for column in payout_allowlist.COLUMNS
+            if f"| `{column}` |" in self.text
+        ]
+        self.assertEqual(table_order, payout_allowlist.COLUMNS)
+        positions = [self.text.index(f"| `{column}` |") for column in payout_allowlist.COLUMNS]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_runbook_documents_every_opt_in_flag(self):
+        for flag in ("--include-unverified", "--include-bots", "--include-invalid-addresses"):
+            self.assertIn(flag, self.text)
+
+    def test_runbook_documents_formula_escape_characters(self):
+        self.assertIn("`=`, `+`, `-` or `@`", self.text)
+        self.assertIn("leading `'`", self.text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
