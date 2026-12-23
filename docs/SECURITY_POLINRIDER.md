@@ -1,7 +1,5 @@
 # PolinRider malware protection
 
-Related docs: [Docs index](README.md) · [SECURITY](SECURITY.md)
-
 This repository includes a **read-only** scanner for indicators associated with the **PolinRider** (Contagious Interview / Famous Chollima–linked) supply-chain campaign.
 
 ## What we look for

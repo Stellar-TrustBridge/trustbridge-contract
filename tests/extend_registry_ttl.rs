@@ -4,6 +4,18 @@
 //! tests. The TTL keeper will call this in production, so it needs exhaustive
 //! coverage for happy paths, size limits, edge cases, and error conditions.
 //!
+//! Guarantees covered here:
+//! - Permissionless: any caller may extend TTLs; no auth is required.
+//! - Batch size is `BatchConfig::default().max_batch_size` (1–100). An empty
+//!   list or more than 100 usernames fails with `InvalidBatchSize` (code 14,
+//!   fatal). Write batches (`batch_verify`, `batch_remove`) use the tighter
+//!   `BatchConfig::for_writes()` cap (`MAX_WRITE_BATCH`, 25) instead.
+//! - Before `initialize` the call fails with `NotInitialized`.
+//! - Works while paused: TTL extension writes no registry state.
+//! - Returns how many usernames were extended; unregistered or removed names
+//!   are skipped, not errors, so a keeper list that lags removals is fine.
+//! - Idempotent: extending the same username repeatedly is safe.
+//!
 //! Related docs:
 //! - `docs/ABI.md` — Entry point specification and batch size limits
 //! - `docs/STORAGE_RENT.md` — TTL extension strategy and keeper implementation

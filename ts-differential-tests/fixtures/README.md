@@ -115,3 +115,21 @@ changes incompatibly, bump `fixture_version` and regenerate the pairs.
 
 **Do not use placeholder XDR as a passing differential test:** regeneration
 requires the Rust toolchain and Soroban test runtime.
+
+### Exact-value event payloads (Issues #1069–#1072)
+
+The generator also emits the address rotation, pending role grant, challenge,
+staged WASM, attestation, oracle allowlist and audit config events:
+
+- `rotation_requested_event`, `rotation_executed_event`, `rotation_cancelled_event`
+- `role_grant_pending_event`, `role_grant_cancelled_event`
+- `challenge_started_event`, `challenge_cancelled_event`, `challenge_completed_event`
+- `wasm_staged_event`, `staged_wasm_cleared_event`, `upgrade_attested_event`,
+  `attestation_cleared_event`, `oracle_allowlist_rotated_event`,
+  `audit_config_changed_event`
+
+Their `.meta.json` sidecars add a `fields` object with the exact decoded
+value of every data field (addresses as strkeys, hashes and network ids as
+hex, `EventDomain` as a nested object). The TypeScript test checks each
+field's XDR type and value against it, so a reordered, retyped, renamed or
+removed field fails the test.

@@ -267,6 +267,38 @@ Threat-model properties:
   delay timer continues. However, `execute_admin_transfer` checks
   `require_not_paused`, so execution is blocked while paused.
 - `get_admin_transfer()` exposes the pending proposal for monitoring.
+- `has_admin_role(caller)` reports only the **stored** admin (`ADMIN_KEY`). It
+  is `false` for a `Role::Admin` holder that is not the stored admin, stays
+  with the outgoing admin while a proposal is pending, and flips atomically on
+  execution.
+- After execution the previous admin loses every admin-only capability: each
+  entrypoint gated on the stored admin (`pause`, `set_role`, `set_guardian`,
+  `add_reserved`, `propose_admin_transfer`, exports, …) refuses a call signed
+  only by the previous admin, and `emergency_pause` returns `NotAuthorized`.
+
+`execute_admin_transfer` failure modes (no state change, no
+`AdminTransferExecutedEvent`):
+
+| Condition | Result |
+|---|---|
+| No pending proposal (never proposed, cancelled, or already executed) | `NoPendingAdminTransfer` (28) |
+| `caller` is not the proposed `new_admin` (including the current admin) | `NotAuthorized` |
+| Ledger time is before `executable_at` | `AdminTransferDelayActive` (27) |
+| `caller` did not sign | Host auth failure |
+| Contract paused | `Paused` (7) |
+| `caller` is the zero address | `ZeroAddress` (16) |
+
+On success exactly one `AdminTransferExecutedEvent` is published with the new
+admin as its topic and `previous_admin` / `timestamp` as data.
+
+Covered through the generated contract client in `tests/auth_matrix.rs`
+(Issue #1081):
+
+```bash
+cargo test --test auth_matrix admin_transfer
+cargo test --test auth_matrix has_admin_role
+cargo test --test auth_matrix previous_admin_loses_every_admin_only_capability
+```
 
 ### Legacy note (pre-#195)
 
@@ -1723,6 +1755,32 @@ scanner checks every signer class) and covered by dedicated tests in
 `limit > MAX_PAGE_LIMIT` returns `InvalidBatchSize` (code 14) and an
 uninitialized contract returns `NotInitialized` (code 1). Both failures occur
 before any storage write.
+
+## Read-only entry points need no auth (Issue #1085)
+
+The GitHub Action and the dashboard call every public read with **no signer**.
+A read that accidentally grows a `require_auth` would fail closed for every org
+at once and stop payouts, without failing any test of the mutating paths. The
+auth matrix therefore has a second guard alongside "every `require_auth`
+entrypoint has a row":
+
+- Every `#[contractimpl]` function documented as "Read-only; no auth required"
+  (or "Read-only, no auth required") must have a `<name>,random,` row in
+  `tests/auth_matrix.csv` expecting `Ok`
+  (`every_read_only_entrypoint_has_a_random_ok_row`). A row that expects an
+  error, or that only signs as a privileged actor, does not count.
+- The same guard fails if the body of a documented read calls `require_auth`.
+- `read_only_entrypoints_succeed_with_no_signer` replays each documented read
+  with no signer at all (`mock_auths(&[])`), so a `caller.require_auth()` on an
+  address argument cannot hide behind a signing `random` row.
+
+When adding a public getter documented as read-only, add a
+`<name>,random,` row and a dispatcher arm in `plan()`; when a read genuinely
+needs auth, change its doc comment and add the auth rows instead.
+
+```bash
+cargo test --test auth_matrix
+```
 
 ## On-Chain Audit Logging
 

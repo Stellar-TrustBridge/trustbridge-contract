@@ -11,6 +11,14 @@
 //!
 //! **Documented guarantee**: "We reject all non-ASCII" (SECURITY.md).
 //!
+//! Corpus covered here: Cyrillic and Greek lookalikes, Latin letters with
+//! diacritics, zero-width and invisible marks, bidirectional overrides and isolates, mixed-script names, full-width
+//! Latin, mathematical alphanumerics, and super/subscript modifier letters.
+//! Every entry must be rejected by `is_username_valid` **and** by `register`
+//! (no bypass at the entry point), while plain ASCII names stay accepted.
+//! Length and hyphen boundaries, and `is_username_valid` / `register` parity,
+//! are covered in `tests/username_validation_boundaries.rs`.
+//!
 //! Related: Issue #70 (Unicode rejection policy), docs/SECURITY.md §
 //! Unicode Rejection Policy.
 

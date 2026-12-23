@@ -32,6 +32,34 @@ Related docs: [ABI](ABI.md) · [ARCHITECTURE](ARCHITECTURE.md) · [SECURITY](SEC
   cooldown`. At the exact expiry timestamp (`now == last_action + cooldown`)
   the cooldown is expired and the mutation is permitted.
 
+## Username validation parity (Issue #1082)
+
+`is_username_valid(name)` returns `true` exactly when `register` would accept
+`name` as a username, and `max_username_len()` returns the length that guard
+enforces (39). No input passes one and fails the other: every name
+`is_username_valid` rejects makes `register` fail with `InvalidUsername`
+(the first check after the `NotInitialized` / `Paused` gates), and every name
+it accepts gets past the username guard. Clients that pre-validate with these reads therefore show the same
+error the contract would return.
+
+| Input | `is_username_valid` | `register` |
+|---|---|---|
+| Length 1, 38 or 39 (`max_username_len()`) | `true` | accepted |
+| Empty, or length 40 and above | `false` | `InvalidUsername` |
+| Leading, trailing or consecutive hyphens (`-a`, `a-`, `a--b`) | `false` | `InvalidUsername` |
+| Leading or trailing underscore, spaces, other punctuation | `false` | `InvalidUsername` |
+| Uppercase ASCII (`Alice`) | `true` | accepted (lookups are case-folded) |
+| Any non-ASCII byte (accents, homoglyphs, zero-width, full-width, emoji) | `false` | `InvalidUsername` |
+
+Length is measured in bytes, so a multi-byte character can never make a name
+look shorter than it is. Covered through the generated contract client in
+`tests/username_validation_boundaries.rs`; the wider Unicode corpus is in
+`tests/homoglyph_corpus.rs`.
+
+```bash
+cargo test --test username_validation_boundaries
+```
+
 ## Verification
 
 - Only the configured admin can mark a contributor as verified.

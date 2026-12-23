@@ -222,6 +222,18 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account guardian --network 
   activation after a clear records a new timestamp. The timestamp/flag are also
   exposed by `get_health_probes` (`emergency_paused`, `emergency_pause_ts`).
 
+  | Step | `is_emergency_paused` | `emergency_pause_timestamp` |
+  |------|-----------------------|-----------------------------|
+  | Never paused (or `clear_emergency_pause` with nothing to clear) | `false` | `0` |
+  | `emergency_pause` by admin **or** guardian at ledger time `T1` | `true` | `T1` |
+  | Second `emergency_pause` (any authorized caller) at `T2` | `true` | `T1` (idempotent) |
+  | `clear_emergency_pause` (and any repeat clear) | `false` | `T1` (kept) |
+  | Re-pause at `T3` | `true` | `T3` |
+  | Rejected call (guardian clear, removed guardian, intruder) | unchanged | unchanged |
+
+  Pinned by `tests/emergency_pause_timestamp.rs`
+  (`cargo test --test emergency_pause_timestamp`).
+
 #### `clear_emergency_pause` — lift the circuit breaker
 
 ```bash
@@ -475,6 +487,45 @@ stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$N
 - See [SECURITY.md § Index Repair](SECURITY.md#index-repair-repair_index)
   for the full atomicity, dry-run-write, and pending-flag guarantees, and
   `tests/repair_index.rs` for the automated proof (`cargo test --test repair_index`).
+
+#### `set_audit_config` / `get_audit_config` — audit trail settings (Issue #1084)
+
+```bash
+# Public read: current config, or the defaults if never set.
+stellar contract invoke --id "$CONTRACT_ID" --network "$NETWORK" \
+  -- get_audit_config
+
+# Admin-only write.
+stellar contract invoke --id "$CONTRACT_ID" --source-account admin --network "$NETWORK" --send=yes \
+  -- set_audit_config --caller "$ADMIN" --enabled true --max_events 100 --log_unauthorized true
+```
+
+- **Defaults** (before any `set_audit_config`): `enabled=true`,
+  `max_events=1000`, `log_unauthorized=true`. `get_audit_config` needs no auth
+  and returns these defaults even before `initialize`.
+- **Auth:** contract admin only. Any other caller gets `NotAuthorized` (code
+  3), the stored config is unchanged, no `AuditConfigChangedEvent` is emitted,
+  and the attempt is logged as `UnauthorizedAttempt` (details
+  `"set_audit_config"`) under the *current* config. Before `initialize` the
+  call fails with `NotInitialized` (code 2). It is not pause-gated.
+- **`max_events` bounds:** the value is stored as given, but the ring-buffer
+  capacity used on every write is `max_events` clamped to
+  `1..=MAX_AUDIT_LOG_ENTRIES` (100). `0` behaves as `1` (never "keep nothing");
+  anything above 100, including the 1000 default, behaves as 100. There is no
+  error for out-of-range values, so read back `get_audit_config` and
+  `get_audit_logs` after a change.
+- **Rotation:** lowering `max_events` trims the oldest entries right away,
+  because the call itself appends an `AuditConfigChanged` entry. For example,
+  setting `max_events=3` leaves the two newest earlier entries plus the
+  `AuditConfigChanged` entry. Trimmed entries are gone from the contract;
+  export `get_audit_logs` first if you need them. `get_audit_stats` counters
+  are cumulative and are not reset by rotation.
+- **Event:** a successful call emits `AuditConfigChangedEvent` with topic
+  `admin` and data `{enabled, max_events, log_unauthorized, timestamp}`. The
+  `AuditConfigChanged` log entry is written even when the call sets
+  `enabled=false`, so switching the trail off always leaves a trace.
+- Tests: `tests/audit_config.rs`, run with `make test-audit-config`
+  (`cargo test --test audit_config`).
 
 #### `set_bot_status` — flag / unflag a CI account
 
@@ -900,19 +951,87 @@ make payout-allowlist NETWORK=testnet CONTRACT_ID=C... [SOURCE=default] [EXPORT_
 # Direct script (same behavior):
 CONTRACT_ID="$CONTRACT_ID" NETWORK="$NETWORK" \
   ./scripts/payout_allowlist.sh [--output allowlist.csv] \
-  [--include-unverified] [--include-bots]
+  [--include-unverified] [--include-bots] [--include-invalid-addresses]
 ```
 
 - Pages the **unauthenticated** `get_public_paginated` read — no admin key;
   `SOURCE` can be any funded identity (defaults to `default`).
-- Writes `payout-allowlist-<network>.csv` (or `OUTPUT_FILE`/`--output`) with columns
-  `github_username,payout_address,stellar_address,verified,registered_at`
-  (`payout_address` falls back to `stellar_address` when unset).
-- **Verified-only by default:** unverified registrations and records flagged
-  `is_bot` are excluded so a squatter or CI account is never paid. Opt back in
-  with `--include-unverified` / `--include-bots`.
+- Writes `payout-allowlist-<network>.csv` (or `OUTPUT_FILE`/`--output`).
+  `PAGE_LIMIT`/`--page-limit` sets records per page (default `100`).
 - Read-only; pagination completeness is enforced (a stalled cursor aborts).
   Payment submission is out of scope.
+
+##### CSV format (Issue #1093)
+
+The file is UTF-8, comma-separated, `\r\n` line endings, with one header row
+followed by one row per kept record, in registry index order. Columns are
+fixed and always in this order (`COLUMNS` in `scripts/payout_allowlist.py`):
+
+| # | Column | Value |
+|---|---|---|
+| 1 | `github_username` | Registered GitHub username, as stored on-chain. |
+| 2 | `payout_address` | Payout destination: the record's `payout_address`, or `stellar_address` when none is set. |
+| 3 | `stellar_address` | The registered Stellar address. |
+| 4 | `verified` | `true` or `false` (lower case) as read at export time; an expired verification reads `false`. |
+| 5 | `registered_at` | Ledger timestamp (Unix seconds) of registration. |
+
+Duplicate `payout_address` values are kept — each contributor gets its own
+row — so dedupe or flag them during review rather than assuming uniqueness.
+
+##### Skipped records and opt-in flags
+
+Records are checked in this order; a record is counted once, under the first
+rule that skips it:
+
+| Skipped by default | Reason | Opt-in flag |
+|---|---|---|
+| Unverified (`verified=false`, including expired verifications) | A squatter registration must never be paid. | `--include-unverified` |
+| Flagged as a CI bot (`is_bot`) | Bot accounts are not payout recipients. | `--include-bots` |
+| `payout_address` not a Stellar account ID (`^G[A-Z2-7]{55}$`) | The contract would reject it on `set_payout_address`; a payment to it would fail or be lost. | `--include-invalid-addresses` |
+
+Every run prints one summary line, which belongs in the payout ticket:
+
+```text
+Wrote 42 row(s) to payout-allowlist-testnet.csv (scanned 50, skipped 5 unverified, 2 bot, 1 invalid-address)
+```
+
+`scanned` equals rows written plus every skipped count. Use the opt-in flags
+only with explicit treasury sign-off, and record which flags were used.
+
+##### Formula escaping
+
+CSV quoting protects delimiters, not spreadsheet formula execution. Any
+string cell whose first non-whitespace character is `=`, `+`, `-` or `@` is
+written with a leading `'` (for example `=HYPERLINK(...)` becomes
+`'=HYPERLINK(...)`), so a username chosen by a registrant cannot run as a
+formula when the CSV is opened in Excel, LibreOffice or Google Sheets. This
+applies to every string column, including `payout_address` when
+`--include-invalid-addresses` is used. Numeric cells (`registered_at`) are not
+changed. A valid `G...` address never starts with these characters, so a
+`'`-prefixed cell in an address column means it was invalid and was only
+included by opt-in.
+
+When reading the CSV programmatically, strip a single leading `'` before any
+of `= + - @` to recover the on-chain value; never feed the escaped value back
+into a contract call.
+
+##### Verifying a CSV before payouts
+
+1. Regenerate on a trusted machine against the intended `NETWORK` and
+   `CONTRACT_ID`; never reuse an old file.
+2. Check the header is exactly
+   `github_username,payout_address,stellar_address,verified,registered_at`.
+3. Check the summary line: `scanned` matches `get_stats().total` and the
+   skipped counts are expected.
+4. Without opt-in flags, every row has `verified=true` and a `payout_address`
+   matching `^G[A-Z2-7]{55}$`; any cell starting with `'` needs investigation.
+5. Spot-check a sample of rows against
+   `stellar contract invoke ... -- get_public_paginated` for `payout_address`
+   and `verified`.
+6. Open the file in a spreadsheet only after the checks above, and never
+   remove the `'` prefixes before payment tooling reads it.
+
+Offline regression tests for all of the above: `make test-payout-allowlist`.
 
 **Treasury review checklist (before handoff):**
 - [ ] Confirm `NETWORK` and `CONTRACT_ID` match the intended deployment (no empty args; Makefile fails closed).
@@ -1118,6 +1237,25 @@ rejects with `ContractError::Paused` when either `PAUSED_KEY` (normal pause) or
 `EMERGENCY_PAUSE_KEY` (emergency pause) is set. There is no emergency-only
 gate — no entry point is blocked by the emergency pause while remaining open
 during a normal pause (Issue #1043).
+
+### Pause flag truth table (Issue #1075)
+
+The two flags are independent, and so are their reads. `is_contract_paused` is
+an alias of `is_paused` and reports the **normal** pause only — it returns
+`false` during an emergency-only pause. Before retrying writes, check **both**
+`is_contract_paused` (or `is_paused`) and `is_emergency_paused`.
+
+| State | `is_contract_paused` / `is_paused` | `is_emergency_paused` | `emergency_pause_timestamp` | Writes |
+|-------|------------------------------------|-----------------------|-----------------------------|--------|
+| Neither | `false` | `false` | `0` (or last activation time) | allowed |
+| Normal pause (`pause`) | `true` | `false` | unchanged | `Paused` |
+| Emergency pause (`emergency_pause`) | `false` | `true` | activation time | `Paused` |
+| Both | `true` | `true` | activation time | `Paused` |
+
+Clearing one flag never clears the other: `unpause` leaves the emergency flag
+and its timestamp in place, and `clear_emergency_pause` leaves the normal pause
+in place. Writes resume only when both are clear. Pinned by
+`tests/pause_flag_semantics.rs` (`cargo test --test pause_flag_semantics`).
 
 ## Wave Pause Checklist
 
@@ -1564,3 +1702,63 @@ Subgraph consumers: `RoleGrantPendingEvent` handler mapping lives in
 [docs/subgraph/schema.graphql](subgraph/schema.graphql); topic symbol coverage
 is enforced by `scripts/check_event_topics.sh` over `scripts/event_indexer.sh`
 `TOPIC_TABLE`. Dashboard state notes: [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md).
+
+### Stopping a bad grant inside the window (Issue #1078)
+
+The delay is only useful if a grant can be stopped before it lands. During the
+window, `cancel_role_grant(target)` (admin-only) drops the queued grant and
+emits `RoleGrantCancelledEvent` (`address` topic, `admin`, `timestamp`); no role
+is granted and a later `activate_role(target)` fails with `NoPendingRoleGrant`
+(code 34, a typed error, never silent success). Cancelling an address with
+nothing queued — never queued, already cancelled, or already activated — also
+fails with `NoPendingRoleGrant` and emits nothing; an already-active role is
+left untouched (use `remove_role` to revoke it).
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- cancel_role_grant --target $TARGET
+```
+
+| Step | Auth | Timing / result |
+|---|---|---|
+| `get_role_delay()` | none | `0` by default (grants are instant) |
+| `set_role_delay(secs)` | admin | `0` restores instant grants |
+| `set_role(target, role)` | admin | queues; `activate_at = now + delay`; emits `RoleGrantPendingEvent` |
+| `activate_role(target)` | admin | `RoleGrantNotReady` before `activate_at`; succeeds **at** `activate_at` (inclusive) |
+| `cancel_role_grant(target)` | admin | any time before activation, also after `activate_at` and while paused |
+
+Neither a random address nor the grant's own target can activate or cancel it.
+Covered through the generated contract client by the
+`test_role_delay_client_*` tests: `cargo test --test role_lifecycle role_delay_client`.
+
+## Address rotation delay (Issue #234)
+
+`get_rotation_delay()` defaults to `0` (direct dual-auth address changes via
+`register`). Once the admin sets `set_rotation_delay(seconds)`, an address
+change must go through `request_address_rotation(github_username, new_address)`
+→ wait → `execute_address_rotation(github_username)`, and `register` rejects a
+direct change with `RotationRequired`. Only the admin can change the delay.
+
+| Step | Auth | Result / event |
+|---|---|---|
+| `request_address_rotation` | current holder **and** `new_address` | `RotationRequestedEvent` with `executable_at = now + delay`; reads keep the current address |
+| `execute_address_rotation` | `new_address` | `RotationNotReady` before `executable_at`; succeeds **at** `executable_at`; `RotationExecutedEvent`; verification cleared and username flagged pending re-verify |
+| `cancel_address_rotation(caller, github_username)` | `caller` = current holder or admin | `RotationCancelledEvent` (`cancelled_by`); anyone else, including the incoming address, gets `NotAuthorized` |
+
+After execution there is nothing left to cancel: `cancel_address_rotation`
+returns `NoRotationPending` and the executed address stays in place. To stop a
+rotation, cancel **before** `executable_at`.
+
+```bash
+# Arm a 24h delay, then cancel a rotation nobody asked for
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- set_rotation_delay --seconds 86400
+stellar contract invoke --id $CONTRACT_ID --network testnet -- get_pending_rotation --github_username $GITHUB_USER
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- cancel_address_rotation --caller $ADMIN --github_username $GITHUB_USER
+```
+
+Covered through the generated contract client by
+`tests/integration.rs::rotation_delay_client`:
+`cargo test --test integration rotation_delay_client`. Threat model:
+[SECURITY.md § Address Rotation Delay](SECURITY.md#address-rotation-delay-issue-234).

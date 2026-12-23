@@ -614,3 +614,234 @@ fn test_pending_grant_boundary_preserves_pause_and_admin_auth() {
     assert_eq!(f.client.get_pending_role(&target), None);
     assert_eq!(f.client.get_role(&target), Some(Role::Verifier));
 }
+
+// ── Role grant delay and cancel_role_grant via the client (Issue #1078) ────
+//
+// The grant delay is the window in which a bad `set_role` can be stopped.
+// These tests drive `get_role_delay` / `set_role_delay` / `set_role` /
+// `activate_role` / `cancel_role_grant` through the generated client and pin
+// the events each step emits and the auth each step requires.
+
+use soroban_sdk::{
+    testutils::{AuthorizedFunction, AuthorizedInvocation, MockAuth, MockAuthInvoke},
+    IntoVal, Val,
+};
+
+/// Topics of every event named `name` emitted by the contract during the
+/// last invocation.
+fn event_topics(f: &Fixture, name: &str) -> std::vec::Vec<std::vec::Vec<soroban_sdk::xdr::ScVal>> {
+    use soroban_sdk::xdr::{ContractEventBody, ScVal};
+    let topic = ScVal::try_from_val(&f.env, &Symbol::new(&f.env, name).to_val()).unwrap();
+    f.env
+        .events()
+        .all()
+        .filter_by_contract(&f.client.address)
+        .events()
+        .iter()
+        .filter_map(|e| {
+            let ContractEventBody::V0(v0) = &e.body;
+            (v0.topics.first() == Some(&topic)).then(|| v0.topics.to_vec())
+        })
+        .collect()
+}
+
+fn address_topic(f: &Fixture, address: &Address) -> soroban_sdk::xdr::ScVal {
+    let v: Val = address.into_val(&f.env);
+    soroban_sdk::xdr::ScVal::try_from_val(&f.env, &v).unwrap()
+}
+
+/// Asserts the last invocation required exactly the admin's auth for `func(args)`.
+fn assert_admin_auth_only(f: &Fixture, func: &str, args: soroban_sdk::Vec<Val>) {
+    assert_eq!(
+        f.env.auths(),
+        std::vec![(
+            f.admin.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((
+                    f.client.address.clone(),
+                    Symbol::new(&f.env, func),
+                    args,
+                )),
+                sub_invocations: std::vec![],
+            }
+        )],
+        "{func} must require exactly the admin's auth"
+    );
+}
+
+/// Only `signer` signs the next invocation of `func(args)`.
+fn sign_only_as(f: &Fixture, signer: &Address, func: &str, args: soroban_sdk::Vec<Val>) {
+    f.env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &MockAuthInvoke {
+            contract: &f.client.address,
+            fn_name: func,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+}
+
+/// Happy path: default delay is 0, the admin sets it, a grant stays pending
+/// until the delay elapses, and activation exactly at `activate_at` succeeds.
+#[test]
+fn test_role_delay_client_grant_pending_until_boundary_then_activates() {
+    let f = setup();
+    let target = Address::generate(&f.env);
+    assert_eq!(f.client.get_role_delay(), 0, "role delay defaults to 0");
+
+    f.client.set_role_delay(&DELAY);
+    assert_admin_auth_only(&f, "set_role_delay", (DELAY,).into_val(&f.env));
+    assert_eq!(f.client.get_role_delay(), DELAY);
+
+    f.client.set_role(&target, &Role::Verifier);
+    assert_admin_auth_only(
+        &f,
+        "set_role",
+        (target.clone(), Role::Verifier).into_val(&f.env),
+    );
+    let pending_events = event_topics(&f, "role_grant_pending_event");
+    assert_eq!(pending_events.len(), 1);
+    assert_eq!(pending_events[0][1], address_topic(&f, &target));
+    assert!(event_topics(&f, "role_granted_event").is_empty());
+
+    let pending = f.client.get_pending_role(&target).unwrap();
+    assert_eq!(pending.activate_at, NOW + DELAY);
+    assert_eq!(f.client.get_role(&target), None);
+
+    for ts in [NOW, NOW + 1, NOW + DELAY - 1] {
+        advance_to(&f.env, ts);
+        assert_eq!(
+            f.client.try_activate_role(&target),
+            Err(Ok(ContractError::RoleGrantNotReady)),
+            "grant must stay pending at {ts}"
+        );
+        assert_eq!(f.client.get_role(&target), None);
+        assert_eq!(f.client.get_pending_role(&target), Some(pending.clone()));
+    }
+
+    advance_to(&f.env, NOW + DELAY);
+    f.client.activate_role(&target);
+    assert_admin_auth_only(&f, "activate_role", (target.clone(),).into_val(&f.env));
+    let granted = event_topics(&f, "role_granted_event");
+    assert_eq!(granted.len(), 1);
+    assert_eq!(granted[0][1], address_topic(&f, &target));
+    assert_eq!(f.client.get_role(&target), Some(Role::Verifier));
+    assert_eq!(f.client.get_pending_role(&target), None);
+}
+
+/// Cancelling before execution emits `RoleGrantCancelledEvent`, grants no
+/// role, and leaves nothing for a later `activate_role` to pick up.
+#[test]
+fn test_role_delay_client_cancel_before_execution_emits_event_and_grants_nothing() {
+    let f = setup();
+    let target = Address::generate(&f.env);
+    f.client.set_role_delay(&DELAY);
+    f.client.set_role(&target, &Role::Upgrader);
+
+    advance_to(&f.env, NOW + DELAY - 1);
+    f.client.cancel_role_grant(&target);
+    assert_admin_auth_only(&f, "cancel_role_grant", (target.clone(),).into_val(&f.env));
+    let cancelled = event_topics(&f, "role_grant_cancelled_event");
+    assert_eq!(cancelled.len(), 1, "cancel emits exactly one event");
+    assert_eq!(cancelled[0][1], address_topic(&f, &target));
+    assert!(event_topics(&f, "role_granted_event").is_empty());
+
+    assert_eq!(f.client.get_pending_role(&target), None);
+    assert_eq!(f.client.get_role(&target), None);
+
+    advance_to(&f.env, NOW + DELAY);
+    assert_eq!(
+        f.client.try_activate_role(&target),
+        Err(Ok(ContractError::NoPendingRoleGrant))
+    );
+    assert_eq!(f.client.get_role(&target), None);
+    assert!(!f.client.has_role(&target, &Role::Upgrader));
+}
+
+/// Failure path: cancelling a grant that was never queued (or was already
+/// cancelled, or already activated) fails with `NoPendingRoleGrant` and emits
+/// nothing; an active role is left untouched.
+#[test]
+fn test_role_delay_client_cancel_nonexistent_grant_is_rejected() {
+    let f = setup();
+    let never = Address::generate(&f.env);
+    assert_eq!(
+        f.client.try_cancel_role_grant(&never),
+        Err(Ok(ContractError::NoPendingRoleGrant)),
+        "no delay, no grant: nothing to cancel"
+    );
+
+    f.client.set_role_delay(&DELAY);
+    assert_eq!(
+        f.client.try_cancel_role_grant(&never),
+        Err(Ok(ContractError::NoPendingRoleGrant))
+    );
+    assert!(event_topics(&f, "role_grant_cancelled_event").is_empty());
+
+    // Already activated: the active role is not a pending grant.
+    let active = Address::generate(&f.env);
+    f.client.set_role(&active, &Role::Verifier);
+    advance_to(&f.env, NOW + DELAY);
+    f.client.activate_role(&active);
+    assert_eq!(
+        f.client.try_cancel_role_grant(&active),
+        Err(Ok(ContractError::NoPendingRoleGrant))
+    );
+    assert_eq!(f.client.get_role(&active), Some(Role::Verifier));
+
+    // Already cancelled: a second cancel is rejected, not silently accepted.
+    let twice = Address::generate(&f.env);
+    f.client.set_role(&twice, &Role::Revoker);
+    f.client.cancel_role_grant(&twice);
+    assert_eq!(
+        f.client.try_cancel_role_grant(&twice),
+        Err(Ok(ContractError::NoPendingRoleGrant))
+    );
+}
+
+/// Failure path: every step rejects a non-admin signer and leaves no partial
+/// state — the delay is unchanged, no grant is queued, a queued grant is
+/// neither activated nor cancelled.
+#[test]
+fn test_role_delay_client_each_step_rejects_non_admin_signer() {
+    let f = setup();
+    let random = Address::generate(&f.env);
+    let target = Address::generate(&f.env);
+
+    sign_only_as(&f, &random, "set_role_delay", (DELAY,).into_val(&f.env));
+    assert!(f.client.try_set_role_delay(&DELAY).is_err());
+    assert_eq!(f.client.get_role_delay(), 0);
+
+    sign_only_as(&f, &f.admin, "set_role_delay", (DELAY,).into_val(&f.env));
+    f.client.set_role_delay(&DELAY);
+    assert_eq!(f.client.get_role_delay(), DELAY);
+
+    let set_args = (target.clone(), Role::Verifier).into_val(&f.env);
+    sign_only_as(&f, &random, "set_role", set_args);
+    assert!(f.client.try_set_role(&target, &Role::Verifier).is_err());
+    assert_eq!(f.client.get_pending_role(&target), None);
+
+    f.env.mock_all_auths();
+    f.client.set_role(&target, &Role::Verifier);
+    let pending = f.client.get_pending_role(&target).unwrap();
+    advance_to(&f.env, pending.activate_at);
+
+    let target_args: soroban_sdk::Vec<Val> = (target.clone(),).into_val(&f.env);
+    sign_only_as(&f, &random, "activate_role", target_args.clone());
+    assert!(f.client.try_activate_role(&target).is_err());
+    sign_only_as(&f, &random, "cancel_role_grant", target_args.clone());
+    assert!(f.client.try_cancel_role_grant(&target).is_err());
+    // The target itself cannot activate or cancel its own grant either.
+    sign_only_as(&f, &target, "activate_role", target_args.clone());
+    assert!(f.client.try_activate_role(&target).is_err());
+    sign_only_as(&f, &target, "cancel_role_grant", target_args.clone());
+    assert!(f.client.try_cancel_role_grant(&target).is_err());
+    assert_eq!(f.client.get_pending_role(&target), Some(pending));
+    assert_eq!(f.client.get_role(&target), None);
+
+    sign_only_as(&f, &f.admin, "cancel_role_grant", target_args);
+    f.client.cancel_role_grant(&target);
+    assert_eq!(f.client.get_pending_role(&target), None);
+    assert_eq!(f.client.get_role(&target), None);
+}

@@ -499,10 +499,12 @@ One public read endpoint exposes this flag (no auth required, works while paused
 get_pending_reverify(offset: u32, limit: u32) -> Result<Vec<String>, ContractError>
 ```
 
-There is **no** public single-username `bool` query and no
-`get_pending_reverify_page` entrypoint. Per-username flag access is a
-crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
+There is **no** public single-username `bool` query. Per-username flag access
+is a crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
 [ABI.md § get_pending_reverify](ABI.md#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror).
+The contract also exports a clamping variant, `get_pending_reverify_page`
+(Issue #208), described [below](#clamping-variant-get_pending_reverify_page-issues-208-1077);
+dashboards should prefer the strict `get_pending_reverify` read.
 
 | Behavior | Contract semantics |
 |---|---|
@@ -517,8 +519,10 @@ crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
 ### Consumer flow for pending reverify pages (Issue #866)
 | `get_pending_reverify(offset, limit)` | Paginated scan — returns `Vec<String>` of usernames with the flag set |
 
-This is the only pending-reverify ABI entry point (`docs/abi.json`); there is no
-`get_pending_reverify(github_username) -> bool` or `get_pending_reverify_page`.
+This is the pending-reverify entry point listed in `docs/abi.json`; there is no
+`get_pending_reverify(github_username) -> bool`. (The clamping
+`get_pending_reverify_page` variant below is exported by the contract but is not
+the documented dashboard read.)
 To check a single username, scan the pages and compare canonical (ASCII
 lowercase) usernames locally. The response contains **usernames only** — no
 Stellar addresses or other sensitive data. A username is absent from the pages
@@ -585,6 +589,32 @@ walk, pause exemption, clear-on-verify, `InvalidBatchSize`, and
    offset until the queue is drained. This is cheaper than scanning all
    registrations individually and is authoritative. Restrict the username list
    to internal tooling; public views should show aggregate counts.
+
+### Clamping variant: `get_pending_reverify_page` (Issues #208, #1077)
+
+```text
+get_pending_reverify_page(offset: u32, limit: u32) -> Result<Vec<String>, ContractError>
+```
+
+Same flag, same public-but-sensitive username output, but different `limit`
+handling from `get_pending_reverify`:
+
+| Behavior | `get_pending_reverify_page` semantics |
+|---|---|
+| Auth / pause | None required; works while paused **and** while emergency-paused |
+| Output | Only usernames with the pending-reverify flag, in registry index order; unflagged, verified-in-place and re-verified names never appear |
+| `limit > 100` | **Clamped** to `MAX_PAGE_LIMIT` (`100`), including `u32::MAX` — never `InvalidBatchSize` |
+| `limit == 0` | Empty page (no default page size) |
+| `offset >= get_stats().total` | Empty page, never an error (also for `u32::MAX`) |
+| Repeated calls | Identical page; the read changes no state |
+| Uninitialized | `Err(NotInitialized)` (code 2) |
+| Wrong network | `Err(NetworkMismatch)` (code 30) — point the client at the matching network |
+
+Proof through the generated contract client (`page_client_*` tests):
+
+```bash
+cargo test --test dashboard_pending_reverify page_client
+```
 
 ### Relationship to verification flow
 
@@ -754,6 +784,34 @@ the registry page is safe because the restart upserts complete records and
 separately applied `RemovedEvent` deliveries delete/tombstone the same username.
 Do not call an empty result or a short first page proof of completion—trust
 `has_more` and `next_cursor`, and continue to the final empty tail state.
+
+## RBAC mirror: role holders (Issue #228)
+
+Dashboards mirror who holds which role with two reads, both read-only, no
+auth, and available while paused:
+
+- `get_role_holder_count()` — the length of the role enumeration index.
+- `get_role_holders(offset, limit)` — one page of `(address, role)` pairs in
+  grant order (oldest first; the admin is included).
+
+| Input / situation | Behaviour |
+|-------------------|-----------|
+| `limit = 0` | Uses the cap, `MAX_ROLE_PAGE_LIMIT` (50) |
+| `limit > 50` | Clamped to 50 |
+| `offset >= get_role_holder_count()` | Empty page, never an error |
+| Re-grant to an address already in the index | Count unchanged, no duplicate row |
+| `remove_role` | Count decreases by one; idempotent on a second call |
+| Grant **expired** (lazy expiry) | Still counted until `remove_role`; **skipped** by `get_role_holders` |
+
+Walk pages by advancing `offset` by the requested window (not by the number of
+rows returned) until `offset >= get_role_holder_count()`. With no expired
+grants, the rows returned equal `get_role_holder_count()`; when they differ,
+the gap is exactly the number of lapsed grants awaiting `remove_role` — treat
+that as "expired, needs cleanup", not as drift. Any other mismatch, or a row
+for an address the mirror does not know, is real drift: re-sync from offset 0.
+A `remove_role` compacts the index and shifts later offsets down, so restart
+the walk if one lands mid-sync. Covered by `tests/role_holder_paging.rs`
+(`cargo test --test role_holder_paging`).
 
 ## Event topic classification (Issue #399)
 

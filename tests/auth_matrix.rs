@@ -23,15 +23,27 @@
 //! Every entrypoint whose body calls `require_auth` must have at least one
 //! row (`every_auth_gated_entrypoint_has_a_matrix_row`); a new entrypoint
 //! therefore needs a CSV row and a dispatcher arm in [`plan`] to pass.
+//!
+//! Every entrypoint documented as "Read-only; no auth required" must also
+//! have a `<name>,random,` row expecting `Ok`, must not call `require_auth`,
+//! and must succeed when replayed with no signer at all
+//! (`every_read_only_entrypoint_has_a_random_ok_row`,
+//! `read_only_entrypoints_succeed_with_no_signer`, Issue #1085). A read that
+//! accidentally grows an auth requirement would break the Action and the
+//! dashboard, which call reads with no signer.
 
 #![cfg(test)]
 
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
-    vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
+    vec,
+    xdr::{ContractEventBody, ContractEventV0, ScVal},
+    Address, Bytes, BytesN, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
-use trustbridge_contract::{ContractError, OracleProof, Role, TrustBridgeContract};
+use trustbridge_contract::{
+    ContractError, OracleProof, Role, TrustBridgeContract, TrustBridgeContractClient,
+};
 
 const MATRIX: &str = include_str!("auth_matrix.csv");
 const LIB_SRC: &str = include_str!("../src/lib.rs");
@@ -61,7 +73,11 @@ struct Row {
 }
 
 fn rows() -> std::vec::Vec<Row> {
-    let mut lines = MATRIX.lines().enumerate();
+    parse_rows(MATRIX)
+}
+
+fn parse_rows(csv: &str) -> std::vec::Vec<Row> {
+    let mut lines = csv.lines().enumerate();
     let (_, header) = lines.next().expect("auth_matrix.csv is empty");
     assert_eq!(header.trim(), "operation,actor,expected_error");
     lines
@@ -470,7 +486,56 @@ fn plan(fx: &Fixture, op: &str, caller: &Address) -> Call {
                 true.into_val(env),
             ],
         ),
-        "get_bot_status" => call("get_bot_status", vec![env, octocat.into_val(env)]),
+        "get_bot_status"
+        | "is_verification_active"
+        | "get_verification_expiry"
+        | "get_address"
+        | "has_record"
+        | "get_record_proof"
+        | "get_pending_rotation"
+        | "get_challenge"
+        | "is_registration_in_cooldown"
+        | "is_reserved" => call(op, vec![env, octocat.into_val(env)]),
+        "get_address_if_verified" => {
+            // A verified record so the read returns `Ok`, not `NotVerified`.
+            fx.setup(|e| {
+                TrustBridgeContract::verify(e.clone(), fx.admin.clone(), octocat.clone()).unwrap()
+            });
+            call(op, vec![env, octocat.into_val(env)])
+        }
+        "is_paused"
+        | "is_attestation_required"
+        | "is_emergency_paused"
+        | "is_contract_paused"
+        | "get_network_tag"
+        | "get_audit_config"
+        | "get_oracle_allowlist"
+        | "get_verified_count"
+        | "get_ever_verified_count"
+        | "get_rotation_delay"
+        | "get_pause_reason"
+        | "get_stats"
+        | "get_health"
+        | "get_health_probes" => call(op, vec![env]),
+        "get_role" | "get_role_expiry" => call(op, vec![env, fx.verifier.into_val(env)]),
+        "has_role" => call(
+            op,
+            vec![env, fx.verifier.into_val(env), Role::Verifier.into_val(env)],
+        ),
+        "has_admin_role" => call(op, vec![env, c.into_val(env)]),
+        "get_role_holders" => call(
+            op,
+            vec![env, 0u32.into_val(env), 10u32.into_val(env)],
+        ),
+        "merkle_leaf_hash" => call(
+            op,
+            vec![
+                env,
+                octocat.into_val(env),
+                fx.user.into_val(env),
+                true.into_val(env),
+            ],
+        ),
         "rename" => call(
             "rename",
             vec![
@@ -786,14 +851,19 @@ fn check_row(row: &Row) -> Option<std::string::String> {
     ))
 }
 
+/// The `#[contractimpl]` block of `src`, up to the first `#[cfg(test)]` module.
+fn contractimpl_body(src: &str) -> &str {
+    let start = src
+        .find("#[contractimpl]\nimpl TrustBridgeContract {")
+        .expect("contractimpl block not found");
+    let body = &src[start..];
+    &body[..body.find("\n#[cfg(test)]").unwrap_or(body.len())]
+}
+
 /// Guard: every entrypoint whose body calls `require_auth` needs a CSV row.
 #[test]
 fn every_auth_gated_entrypoint_has_a_matrix_row() {
-    let start = LIB_SRC
-        .find("#[contractimpl]\nimpl TrustBridgeContract {")
-        .expect("contractimpl block not found");
-    let body = &LIB_SRC[start..];
-    let body = &body[..body.find("\n#[cfg(test)]").unwrap_or(body.len())];
+    let body = contractimpl_body(LIB_SRC);
     let covered: std::collections::BTreeSet<std::string::String> =
         rows().into_iter().map(|r| r.operation).collect();
     let missing: std::vec::Vec<&str> = body
@@ -806,6 +876,217 @@ fn every_auth_gated_entrypoint_has_a_matrix_row() {
     assert!(
         missing.is_empty(),
         "auth-gated entrypoints missing from tests/auth_matrix.csv: {missing:?}"
+    );
+}
+
+// ── Read-only entrypoints need no auth (Issue #1085) ────────────────────────
+//
+// The Action and the dashboard call every public read with no signer. A read
+// that grows a `require_auth` by accident would break payouts across every
+// org without failing any mutating-path test, so the guard below ties each
+// entrypoint documented as "Read-only; no auth required" to a CSV row proving
+// a `random` address calls it successfully, and the no-signer replay proves
+// the call needs no auth at all.
+
+/// One public entrypoint documented as read-only with no auth.
+struct ReadOnlyEntrypoint {
+    name: std::string::String,
+    /// Whether the function body itself calls `require_auth`.
+    calls_require_auth: bool,
+}
+
+/// Entrypoints in `src`'s `#[contractimpl]` block whose doc comment says
+/// "Read-only; no auth required" (`;` or `,` after "Read-only", any case,
+/// wrapped across doc lines or not).
+fn read_only_entrypoints(src: &str) -> std::vec::Vec<ReadOnlyEntrypoint> {
+    let body = contractimpl_body(src);
+    let lines: std::vec::Vec<&str> = body.lines().collect();
+    let mut out = std::vec::Vec::new();
+    let mut doc = std::string::String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(text) = line.strip_prefix("    ///") {
+            doc.push(' ');
+            doc.push_str(text.trim());
+            continue;
+        }
+        if line.starts_with("    #[") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("    pub fn ") {
+            let doc_lc = doc.to_lowercase();
+            if doc_lc.contains("read-only; no auth required")
+                || doc_lc.contains("read-only, no auth required")
+            {
+                let name = rest
+                    .split(|c: char| c == '(' || c == '<')
+                    .next()
+                    .unwrap()
+                    .trim()
+                    .into();
+                // The body ends at the first line closing at fn indentation.
+                let fn_body: std::vec::Vec<&str> = lines[i..]
+                    .iter()
+                    .take_while(|l| **l != "    }")
+                    .copied()
+                    .collect();
+                out.push(ReadOnlyEntrypoint {
+                    name,
+                    calls_require_auth: fn_body.iter().any(|l| l.contains("require_auth")),
+                });
+            }
+        }
+        doc.clear();
+    }
+    out
+}
+
+/// Read-only entrypoints in `src` with no `<name>,random,` (expected `Ok`) row.
+fn read_only_entrypoints_missing_random_row(
+    src: &str,
+    rows: &[Row],
+) -> std::vec::Vec<std::string::String> {
+    read_only_entrypoints(src)
+        .into_iter()
+        .map(|e| e.name)
+        .filter(|name| {
+            !rows
+                .iter()
+                .any(|r| r.operation == *name && r.actor == "random" && r.expected.is_none())
+        })
+        .collect()
+}
+
+/// Read-only entrypoints in `src` whose body calls `require_auth` anyway.
+fn read_only_entrypoints_calling_require_auth(src: &str) -> std::vec::Vec<std::string::String> {
+    read_only_entrypoints(src)
+        .into_iter()
+        .filter(|e| e.calls_require_auth)
+        .map(|e| e.name)
+        .collect()
+}
+
+/// Guard: every entrypoint documented as "Read-only; no auth required" has a
+/// `random` row expecting `Ok`, and none of them calls `require_auth`.
+#[test]
+fn every_read_only_entrypoint_has_a_random_ok_row() {
+    let found = read_only_entrypoints(LIB_SRC);
+    assert!(
+        found.len() >= 20,
+        "read-only doc scan found only {} entrypoints; did the doc phrase change?",
+        found.len()
+    );
+    let missing = read_only_entrypoints_missing_random_row(LIB_SRC, &rows());
+    assert!(
+        missing.is_empty(),
+        "read-only entrypoints missing a `<name>,random,` row in tests/auth_matrix.csv: {missing:?}"
+    );
+    let gated = read_only_entrypoints_calling_require_auth(LIB_SRC);
+    assert!(
+        gated.is_empty(),
+        "entrypoints documented as \"Read-only; no auth required\" call require_auth: {gated:?}"
+    );
+}
+
+/// Replays every read-only entrypoint with **no** signer at all
+/// (`mock_auths(&[])`): a `random` row passing could still hide a
+/// `caller.require_auth()` on an address argument, this cannot.
+#[test]
+fn read_only_entrypoints_succeed_with_no_signer() {
+    let failures: std::vec::Vec<std::string::String> = read_only_entrypoints(LIB_SRC)
+        .into_iter()
+        .filter_map(|e| {
+            let row = Row {
+                line: 0,
+                operation: e.name,
+                actor: "none".into(),
+                expected: None,
+            };
+            let got = std::panic::catch_unwind(|| run_row(&row, false));
+            match got {
+                Ok(Outcome::Ok) => None,
+                Ok(other) => Some(std::format!("{} with no signer: got {other:?}", row.operation)),
+                Err(_) => Some(std::format!("{} with no signer: panicked", row.operation)),
+            }
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "read-only entrypoints must not require auth:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// Synthetic contract source for the guard's own failure-path tests.
+const READ_ONLY_FIXTURE_SRC: &str = "#[contractimpl]\nimpl TrustBridgeContract {
+    /// Widget count.
+    ///
+    /// Read-only; no auth required.
+    #[must_use]
+    pub fn get_widgets(env: Env) -> u32 {
+        0
+    }
+
+    /// Gadget page.
+    ///
+    /// Read-only, no auth required, and available while paused.
+    pub fn get_gadgets(env: Env, offset: u32) -> u32 {
+        let admin = get_admin(&env);
+        admin.require_auth();
+        offset
+    }
+
+    /// Sets widgets. Admin-only.
+    pub fn set_widgets(env: Env) {
+        get_admin(&env).require_auth();
+    }
+}
+";
+
+#[test]
+fn read_only_guard_accepts_random_ok_rows() {
+    let rows = parse_rows(
+        "operation,actor,expected_error\nget_widgets,random,\nget_gadgets,random,\n",
+    );
+    let names: std::vec::Vec<std::string::String> = read_only_entrypoints(READ_ONLY_FIXTURE_SRC)
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["get_widgets", "get_gadgets"]);
+    assert!(read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows).is_empty());
+}
+
+/// Failure path 1: a documented read with no row at all is reported.
+#[test]
+fn read_only_guard_reports_entrypoint_without_row() {
+    let rows = parse_rows("operation,actor,expected_error\nget_widgets,random,\n");
+    assert_eq!(
+        read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows),
+        ["get_gadgets"]
+    );
+}
+
+/// Failure path 2: a row that expects an error, or that only signs as a
+/// privileged actor, does not prove a random caller can read.
+#[test]
+fn read_only_guard_rejects_error_or_privileged_rows() {
+    let rows = parse_rows(
+        "operation,actor,expected_error\n\
+         get_widgets,random,NotAuthorized\n\
+         get_gadgets,admin,\n",
+    );
+    assert_eq!(
+        read_only_entrypoints_missing_random_row(READ_ONLY_FIXTURE_SRC, &rows),
+        ["get_widgets", "get_gadgets"]
+    );
+}
+
+/// Failure path 3: a documented read whose body calls `require_auth` is
+/// reported even before the runtime rows execute.
+#[test]
+fn read_only_guard_reports_require_auth_in_documented_read() {
+    assert_eq!(
+        read_only_entrypoints_calling_require_auth(READ_ONLY_FIXTURE_SRC),
+        ["get_gadgets"]
     );
 }
 
@@ -858,4 +1139,328 @@ fn test_admin_transfer_wrong_candidate_is_not_authorized() {
             Err(ContractError::NotAuthorized)
         );
     });
+}
+
+// ── has_admin_role / execute_admin_transfer through the contract client ─────
+//
+// Issue #1081: after a completed hand-over the previous admin must lose every
+// admin-only capability (key-compromise recovery path). These tests drive the
+// generated `TrustBridgeContractClient` and reuse the matrix `Fixture`,
+// `plan` and `invoke` helpers instead of duplicating setup.
+
+/// Delay used for every proposal below; the fixture clock starts at 1_000.
+const TRANSFER_DELAY: u64 = 60;
+
+/// Entrypoints gated on the stored admin (`get_admin(..).require_auth()` or
+/// `is_admin_caller`). Each one has an `admin` row expecting `Ok` and a
+/// `random` row expecting `NotAuthorized` in `tests/auth_matrix.csv`, and a
+/// `plan` arm that does not hard-code `fx.admin` as an argument.
+const ADMIN_ONLY_OPS: &[&str] = &[
+    "pause",
+    "unpause",
+    "emergency_pause",
+    "set_guardian",
+    "remove_guardian",
+    "set_role",
+    "set_role_delay",
+    "set_role_with_expiry",
+    "add_verifier",
+    "remove_verifier",
+    "add_reserved",
+    "get_reserved_list",
+    "propose_admin_transfer",
+    "cancel_admin_transfer",
+    "set_verify_limit",
+    "set_audit_config",
+    "set_bot_status",
+    "set_attestation_required",
+    "set_batch_remove_threshold",
+    "set_provenance_digests",
+    "get_all_registered",
+    "get_registered_page",
+    "repair_index",
+];
+
+fn client(fx: &Fixture) -> TrustBridgeContractClient<'_> {
+    TrustBridgeContractClient::new(&fx.env, &fx.contract_id)
+}
+
+/// Proposes `new_admin` as the current admin (all auths mocked).
+fn propose_transfer(fx: &Fixture, new_admin: &Address) {
+    fx.env.mock_all_auths();
+    client(fx).propose_admin_transfer(new_admin, &TRANSFER_DELAY);
+}
+
+/// Moves the ledger clock past the proposal delay.
+fn elapse_transfer_delay(fx: &Fixture) {
+    let now = fx.env.ledger().timestamp();
+    fx.env.ledger().set_timestamp(now + TRANSFER_DELAY);
+}
+
+/// Runs a full propose → delay → execute hand-over to a fresh address and
+/// returns it. Execution is signed by the candidate only.
+fn complete_transfer(fx: &Fixture) -> Address {
+    let new_admin = Address::generate(&fx.env);
+    propose_transfer(fx, &new_admin);
+    elapse_transfer_delay(fx);
+    fx.env.mock_all_auths();
+    client(fx).execute_admin_transfer(&new_admin);
+    new_admin
+}
+
+fn to_scval(env: &Env, v: Val) -> ScVal {
+    ScVal::try_from_val(env, &v).unwrap()
+}
+
+/// `AdminTransferExecutedEvent`s published by the fixture contract in the
+/// last invocation.
+fn executed_events(fx: &Fixture) -> std::vec::Vec<ContractEventV0> {
+    let name = to_scval(
+        &fx.env,
+        Symbol::new(&fx.env, "admin_transfer_executed_event").to_val(),
+    );
+    let filtered = fx.env.events().all().filter_by_contract(&fx.contract_id);
+    filtered
+        .events()
+        .iter()
+        .filter_map(|e| {
+            let ContractEventBody::V0(v0) = &e.body;
+            (v0.topics.first() == Some(&name)).then(|| v0.clone())
+        })
+        .collect()
+}
+
+/// Reads one field out of an event's map-encoded data payload.
+fn event_field(env: &Env, event: &ContractEventV0, field: &str) -> Option<ScVal> {
+    let key = to_scval(env, Symbol::new(env, field).to_val());
+    let ScVal::Map(Some(map)) = &event.data else {
+        panic!("event data is not a map: {:?}", event.data);
+    };
+    map.0.iter().find(|e| e.key == key).map(|e| e.val.clone())
+}
+
+/// Happy path: `has_admin_role` follows the stored admin across a completed
+/// transfer, roles move with it, and exactly one executed event is emitted.
+#[test]
+fn test_has_admin_role_before_and_after_completed_transfer() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let old_admin = fx.admin.clone();
+    let new_admin = Address::generate(&fx.env);
+
+    // Before: only the stored admin is the admin. A `Role::Admin` holder
+    // (`second_admin`) is not, and neither is the future candidate.
+    assert!(c.has_admin_role(&old_admin));
+    assert!(!c.has_admin_role(&new_admin));
+    assert!(!c.has_admin_role(&fx.second_admin));
+    assert!(!c.has_admin_role(&fx.random));
+
+    // A pending proposal changes nothing until it is executed.
+    propose_transfer(&fx, &new_admin);
+    assert!(c.has_admin_role(&old_admin));
+    assert!(!c.has_admin_role(&new_admin));
+    let pending = c.get_admin_transfer().expect("proposal must be stored");
+    assert_eq!(pending.new_admin, new_admin);
+    assert_eq!(pending.proposed_by, old_admin);
+    assert_eq!(pending.executable_at, 1_000 + TRANSFER_DELAY);
+
+    elapse_transfer_delay(&fx);
+    fx.env.mock_auths(&[MockAuth {
+        address: &new_admin,
+        invoke: &MockAuthInvoke {
+            contract: &fx.contract_id,
+            fn_name: "execute_admin_transfer",
+            args: vec![&fx.env, new_admin.into_val(&fx.env)],
+            sub_invokes: &[],
+        },
+    }]);
+    c.execute_admin_transfer(&new_admin);
+
+    // Exactly one executed event: topic = new admin, data = previous admin.
+    let events = executed_events(&fx);
+    assert_eq!(events.len(), 1, "expected one AdminTransferExecutedEvent");
+    let event = &events[0];
+    assert_eq!(
+        event.topics.get(1),
+        Some(&to_scval(&fx.env, new_admin.into_val(&fx.env)))
+    );
+    assert_eq!(
+        event_field(&fx.env, event, "previous_admin"),
+        Some(to_scval(&fx.env, old_admin.into_val(&fx.env)))
+    );
+    assert_eq!(
+        event_field(&fx.env, event, "timestamp"),
+        Some(to_scval(&fx.env, (1_000 + TRANSFER_DELAY).into_val(&fx.env)))
+    );
+
+    // After: the candidate is the only admin and the proposal is consumed.
+    assert!(!c.has_admin_role(&old_admin));
+    assert!(c.has_admin_role(&new_admin));
+    assert!(c.get_admin_transfer().is_none());
+    assert!(!c.has_role(&old_admin, &Role::Admin));
+    assert_eq!(c.get_role(&new_admin), Some(Role::Admin));
+
+    // Replaying the execution is refused: the proposal no longer exists.
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&new_admin),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(c.has_admin_role(&new_admin));
+}
+
+/// The previous admin loses every admin-only capability once the transfer is
+/// executed, while the new admin gains each of them. Each operation runs on a
+/// fresh fixture so its preconditions come from the matrix `plan`.
+#[test]
+fn test_previous_admin_loses_every_admin_only_capability_after_transfer() {
+    let rows = rows();
+    for op in ADMIN_ONLY_OPS {
+        assert!(
+            rows.iter()
+                .any(|r| r.operation == *op && r.actor == "admin" && r.expected.is_none()),
+            "`{op}` has no `admin,` Ok row in auth_matrix.csv"
+        );
+        assert!(
+            rows.iter().any(|r| r.operation == *op
+                && r.actor == "random"
+                && r.expected.as_deref() == Some("NotAuthorized")),
+            "`{op}` has no `random,NotAuthorized` row in auth_matrix.csv"
+        );
+
+        // Old admin, signing alone, is refused after the hand-over.
+        let fx = Fixture::new();
+        let old_admin = fx.admin.clone();
+        complete_transfer(&fx);
+        let call = plan(&fx, op, &old_admin);
+        let outcome = invoke(&fx, Some(&old_admin), &call, false);
+        assert!(
+            !matches!(outcome, Outcome::Ok),
+            "`{op}`: previous admin still succeeds after execute_admin_transfer"
+        );
+        assert!(!client(&fx).has_admin_role(&old_admin));
+
+        // Positive control: the new admin, signing alone, succeeds — so the
+        // refusal above is about identity, not a broken call.
+        let fx = Fixture::new();
+        let new_admin = complete_transfer(&fx);
+        let call = plan(&fx, op, &new_admin);
+        let outcome = invoke(&fx, Some(&new_admin), &call, false);
+        assert!(
+            matches!(outcome, Outcome::Ok),
+            "`{op}`: new admin refused after execute_admin_transfer: {outcome:?}"
+        );
+    }
+}
+
+/// Failure path: executing before any proposal exists returns
+/// `NoPendingAdminTransfer` and leaves the admin unchanged.
+#[test]
+fn test_execute_admin_transfer_without_proposal_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(executed_events(&fx).is_empty());
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+
+    // A cancelled proposal is equivalent to none at all.
+    propose_transfer(&fx, &candidate);
+    fx.env.mock_all_auths();
+    c.cancel_admin_transfer();
+    elapse_transfer_delay(&fx);
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+}
+
+/// Failure path: anyone other than the proposed candidate — a random
+/// address, another `Role::Admin` holder, or the current admin itself — is
+/// refused with `NotAuthorized`, and the proposal survives for the candidate.
+#[test]
+fn test_execute_admin_transfer_by_wrong_address_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+    elapse_transfer_delay(&fx);
+
+    for wrong in [&fx.random, &fx.second_admin, &fx.admin] {
+        fx.env.mock_all_auths();
+        assert_eq!(
+            c.try_execute_admin_transfer(wrong),
+            Err(Ok(ContractError::NotAuthorized))
+        );
+        assert!(executed_events(&fx).is_empty());
+        assert!(c.has_admin_role(&fx.admin));
+        assert!(!c.has_admin_role(&candidate));
+        assert_eq!(c.get_admin_transfer().unwrap().new_admin, candidate);
+    }
+
+    // The genuine candidate can still complete the hand-over.
+    fx.env.mock_all_auths();
+    c.execute_admin_transfer(&candidate);
+    assert!(c.has_admin_role(&candidate));
+    assert!(!c.has_admin_role(&fx.admin));
+}
+
+/// Failure path: the candidate cannot execute before `executable_at`; at the
+/// exact boundary execution succeeds.
+#[test]
+fn test_execute_admin_transfer_before_delay_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+
+    fx.env.ledger().set_timestamp(1_000 + TRANSFER_DELAY - 1);
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::AdminTransferDelayActive))
+    );
+    assert!(executed_events(&fx).is_empty());
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(c.get_admin_transfer().is_some());
+
+    fx.env.ledger().set_timestamp(1_000 + TRANSFER_DELAY);
+    fx.env.mock_all_auths();
+    c.execute_admin_transfer(&candidate);
+    assert!(c.has_admin_role(&candidate));
+    assert_eq!(executed_events(&fx).len(), 1);
+}
+
+/// Failure path: execution signed by someone other than `caller` is a host
+/// auth failure, not a silent success; the admin is unchanged.
+#[test]
+fn test_execute_admin_transfer_requires_candidate_signature() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+    elapse_transfer_delay(&fx);
+
+    // Only the outgoing admin signs; the candidate does not.
+    let call = call(
+        "execute_admin_transfer",
+        vec![&fx.env, candidate.into_val(&fx.env)],
+    );
+    let outcome = invoke(&fx, Some(&fx.admin), &call, false);
+    assert!(
+        matches!(outcome, Outcome::Host(_)),
+        "unsigned execute must fail auth, got {outcome:?}"
+    );
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+    assert!(c.get_admin_transfer().is_some());
 }

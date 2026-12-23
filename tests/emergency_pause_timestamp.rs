@@ -8,10 +8,19 @@
 //! - timestamp is exposed through read/health probes
 //! - failure paths: unauthorized caller cannot trip the pause (no timestamp
 //!   written) and clear requires admin
+//! - Issue #1076: exact ledger timestamp for admin and guardian activations,
+//!   cross-caller idempotency, kept on clear (and re-clear), updated on every
+//!   re-pause across several cycles, guardian clear refused, and a removed
+//!   guardian cannot move the timestamp
+//!
+//! Run with `cargo test --test emergency_pause_timestamp`.
 
 #![cfg(test)]
 
-use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    Address, Env, IntoVal,
+};
 
 use trustbridge_contract::{ContractError, TrustBridgeContract, TrustBridgeContractClient};
 
@@ -149,4 +158,128 @@ fn guardian_can_activate_but_non_admin_cannot_clear() {
     assert!(!client2.is_emergency_paused());
     assert_eq!(client2.emergency_pause_timestamp(), 1_700_000_000);
     let _ = admin;
+}
+
+// ── Issue #1076: full pause → clear → re-pause lifecycle ────────────────────
+
+fn mock_single_auth(env: &Env, signer: &Address, contract: &Address, fn_name: &str) {
+    env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &MockAuthInvoke {
+            contract,
+            fn_name,
+            args: ().into_val(env),
+            sub_invokes: &[],
+        },
+    }]);
+}
+
+#[test]
+fn guardian_activation_records_exact_ledger_timestamp() {
+    let (env, client, _admin) = setup();
+    let guardian = Address::generate(&env);
+    client.set_guardian(&guardian);
+    assert_eq!(client.emergency_pause_timestamp(), 0);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_123);
+    client.emergency_pause(&guardian);
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_000_123);
+}
+
+#[test]
+fn second_pause_by_other_caller_is_idempotent_for_timestamp() {
+    let (env, client, admin) = setup();
+    let guardian = Address::generate(&env);
+    client.set_guardian(&guardian);
+
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_000);
+    client.emergency_pause(&guardian);
+
+    // The admin re-tripping an already-active pause neither errors nor moves
+    // the incident start time.
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_777);
+    assert_eq!(client.try_emergency_pause(&admin), Ok(Ok(())));
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_000_000);
+}
+
+#[test]
+fn timestamp_kept_by_clear_and_updated_on_every_repause() {
+    let (env, client, admin) = setup();
+    let guardian = Address::generate(&env);
+    client.set_guardian(&guardian);
+
+    let cycles: [(u64, &Address); 3] = [
+        (1_700_000_000, &admin),
+        (1_700_010_000, &guardian),
+        (1_700_020_000, &admin),
+    ];
+    for (i, (ts, caller)) in cycles.iter().enumerate() {
+        env.ledger().with_mut(|l| l.timestamp = *ts);
+        client.emergency_pause(*caller);
+        assert!(client.is_emergency_paused(), "cycle {i}: paused");
+        assert_eq!(client.emergency_pause_timestamp(), *ts, "cycle {i}: set on pause");
+
+        env.ledger().with_mut(|l| l.timestamp = *ts + 500);
+        client.clear_emergency_pause();
+        assert!(!client.is_emergency_paused(), "cycle {i}: cleared");
+        assert_eq!(client.emergency_pause_timestamp(), *ts, "cycle {i}: kept on clear");
+
+        // A second clear is an idempotent no-op and does not reset it either.
+        client.clear_emergency_pause();
+        assert_eq!(client.emergency_pause_timestamp(), *ts, "cycle {i}: kept on re-clear");
+    }
+}
+
+#[test]
+fn clear_without_prior_pause_leaves_timestamp_zero() {
+    let (_env, client, _admin) = setup();
+    client.clear_emergency_pause();
+    assert!(!client.is_emergency_paused());
+    assert_eq!(client.emergency_pause_timestamp(), 0);
+}
+
+#[test]
+fn emergency_pause_during_normal_pause_still_records_timestamp() {
+    let (env, client, admin) = setup();
+    client.pause(&1);
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_000);
+    client.emergency_pause(&admin);
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_000_000);
+}
+
+#[test]
+fn guardian_clear_is_refused_and_timestamp_unchanged() {
+    let (env, client, _admin) = setup();
+    let guardian = Address::generate(&env);
+    client.set_guardian(&guardian);
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_000);
+    client.emergency_pause(&guardian);
+
+    // Only the guardian signs: the admin's require_auth is unsatisfied.
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_500);
+    mock_single_auth(&env, &guardian, &client.address, "clear_emergency_pause");
+    assert!(client.try_clear_emergency_pause().is_err());
+
+    assert!(client.is_emergency_paused());
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_000_000);
+}
+
+#[test]
+fn removed_guardian_cannot_repause_or_move_timestamp() {
+    let (env, client, admin) = setup();
+    let guardian = Address::generate(&env);
+    client.set_guardian(&guardian);
+    env.ledger().with_mut(|l| l.timestamp = 1_700_000_000);
+    client.emergency_pause(&guardian);
+    client.clear_emergency_pause();
+    client.remove_guardian();
+
+    env.ledger().with_mut(|l| l.timestamp = 1_700_009_999);
+    assert_eq!(client.try_emergency_pause(&guardian), Err(Ok(ContractError::NotAuthorized)));
+    assert!(!client.is_emergency_paused());
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_000_000);
+
+    // The admin can still re-pause, which records the new time.
+    client.emergency_pause(&admin);
+    assert_eq!(client.emergency_pause_timestamp(), 1_700_009_999);
 }

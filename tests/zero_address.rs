@@ -4,6 +4,13 @@
 //! Host updates can resurrect the hole. These tests ensure the guard remains
 //! effective with current SDK mock auth APIs, and fail if someone removes it.
 //!
+//! Guarded entry points covered here: `register` (primary and fallback
+//! addresses, including re-registration and mixed fallback lists),
+//! `register_sponsored`, `request_address_rotation`, verification and
+//! revocation actors (Issue #755), and `set_attestation_required`.
+//! Rejections return `ZeroAddress` (code 16, fatal) and leave registry state unchanged;
+//! `is_address_zero` agrees with the internal guard.
+//!
 //! The zero-address guard is documented in `docs/SECURITY.md` and `docs/ABI.md`.
 //! On a live network, `require_auth` would reject the zero address (nobody
 //! holds its private key), but `mock_all_auths` bypasses that check entirely.

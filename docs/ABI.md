@@ -487,6 +487,12 @@ Issue #4).
 > filling it leaves every other discriminant untouched and is not an ABI break.
 > `scripts/check_error_codes.sh` now fails CI if this table, `src/error.rs`, and
 > `abi/contract_error_codes.golden` drift apart again.
+>
+> The checker itself is covered by `scripts/test_check_error_codes.sh`
+> (`make error-codes-test`, Issue #1086), which runs it against temporary copies
+> with a renumbered variant, a variant missing from the golden, a missing row in
+> this table, a duplicate code, an unparseable enum, and a clean tree, asserting
+> the exit code (`0` clean, `1` drift) and the `error-codes:` messages.
 
 `ContractError::from_code(u32)` maps every code in this table back to the typed
 variant and returns `None` for any unrecognized code. Every code round-trips
@@ -2700,8 +2706,10 @@ The ABI has **one** pending-reverify read:
 [`get_pending_reverify(offset: u32, limit: u32)`](#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror),
 which delegates to `crate::storage::get_pending_reverify_page` (internal-only,
 not exported on the contract ABI). There is no `get_pending_reverify(github_username) -> bool`
-contract endpoint and no exported `get_pending_reverify_page` entry point; older
-docs that named those were describing an off-chain projection, not the ABI.
+contract endpoint. The contract does export a separate, clamping
+`get_pending_reverify_page(offset, limit)` entry point (Issue #208) whose
+`limit` is capped at `MAX_PAGE_LIMIT` instead of rejected; its semantics are
+documented in [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md#clamping-variant-get_pending_reverify_page-issues-208-1077).
 Check a single name by scanning the paginated username list or use `get_address` /
 `get_record_proof`; the response contains usernames only, never Stellar addresses
 or other sensitive data.

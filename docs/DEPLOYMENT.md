@@ -118,6 +118,43 @@ stellar contract invoke --id $CONTRACT_ID --network testnet --send=no -- get_hea
 For failure triage (uninitialized, paused, unexpected `index_gen`), see
 [Post-deploy health probe (Issue #863)](#post-deploy-health-probe-issue-863).
 
+### Network tag (Issue #231)
+
+`initialize` records `env.ledger().network_id()` (the SHA-256 of the network
+passphrase) as the instance's network tag. Confirm it after every deploy and
+compare it against the network you think you are on — never infer the network
+from the RPC URL:
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --network testnet --send=no -- get_network_tag
+# Fresh deploy: the 32-byte network id of the network you deployed to
+# Legacy instance initialized before Issue #231: null
+```
+
+A legacy (untagged) instance is tagged once with `adopt_network_tag`
+(admin-only, no arguments). It tags the instance with the network it is
+**currently running on**, so run it against the intended deployment only:
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --source-account admin --network testnet --send=yes \
+  -- adopt_network_tag
+```
+
+| Situation | `adopt_network_tag` | `get_network_tag` afterwards |
+|-----------|---------------------|------------------------------|
+| Untagged, admin signs | `Ok`, tag set to the live network | live network id |
+| Already tagged, same network | `Ok`, no-op (safe to re-run from a migration script) | unchanged |
+| Already tagged, different network | `NetworkMismatch` (code 30), never re-stamps | unchanged (original tag) |
+| Non-admin signer | auth failure | unchanged |
+| Contract paused | `Paused` (code 7) | unchanged |
+| Not initialized | `NotInitialized` | `null` |
+
+`get_network_tag` is a plain read and is **not** network-gated: on a mismatched
+network it still returns the recorded tag (so a consumer can see the mismatch),
+while every mutating entry point returns `NetworkMismatch`. Covered by
+`tests/network_tag.rs` (`cargo test --test network_tag`) and
+`tests/network_mismatch.rs`.
+
 ---
 
 ## Testnet Checklist
@@ -1280,6 +1317,40 @@ against, and the check fails closed rather than passing.
 stellar contract build
 HASH=$(sha256sum target/wasm32v1-none/release/trustbridge_contract.wasm | cut -d' ' -f1)
 make assert-build CONTRACT_ID=$CONTRACT_ID WASM_HASH=$HASH
+```
+
+## Client compatibility handshake
+
+Clients and the upgrade runbook call `is_compatible(major, minor, patch)` with
+the **minimum** version they need before talking to a deployment. It is a
+read-only, unauthenticated call and returns `true` when the deployed version
+(`version()`) is greater than or equal to the requested one in semver order:
+
+| Deployed | Requested | Result | Why |
+|---|---|---:|---|
+| `1.1.0` | `1.1.0` | `true` | Same version |
+| `1.1.1` | `1.1.0` | `true` | Deployment has a newer patch |
+| `1.2.0` | `1.1.9` | `true` | Deployment has a newer minor |
+| `2.0.0` | `1.99.99` | `true` | Deployment has a newer major |
+| `1.1.0` | `1.1.1` / `1.2.0` / `2.0.0` | `false` | Client needs a newer deployment |
+| `1.1.0` | any component `u32::MAX` | `false` | No deployment can satisfy it |
+| any | `0.0.0` | `true` | Lowest possible minimum |
+
+An instance that is not yet initialized answers for the build constant
+`CONTRACT_VERSION`. `migrate` cannot move the version backwards
+(`InvalidVersion`), so the handshake never regresses after an upgrade.
+
+The answer agrees with the feature gates in `src/version.rs`:
+`is_compatible(1, 1, 0)` equals `supports_batch_verify()` and
+`is_compatible(1, 0, 0)` equals `supports_cross_contract_reads()` for the
+deployed version.
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --network testnet --send=no \
+  -- is_compatible --major 1 --minor 1 --patch 0
+# Output: true
+
+cargo test --test version_parity is_compatible
 ```
 
 ## Version Inspection for CLI Operators

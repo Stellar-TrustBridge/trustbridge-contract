@@ -21,7 +21,20 @@
 | [FUTURENET_ONBOARDING.md](./FUTURENET_ONBOARDING.md) | Futurenet setup |
 | [TESTNET_CHECKLIST.md](./TESTNET_CHECKLIST.md) | Testnet checklist |
 | [subgraph/README.md](./subgraph/README.md) | Subgraph indexing guide & GraphQL schema |
+<<<<<<< HEAD
 | [../scripts/README.md](../scripts/README.md) | Operator script inventory: purpose, `make` target, tools, network, writes |
 
 Every `docs/*.md` file must have a row in this index. Check locally with
 `make docs-index-check` (fails and names any unlisted file; no network).
+=======
+
+## Test coverage notes
+
+What a test suite guarantees is documented as a module-level `//!` doc comment
+at the top of the matching `tests/*.rs` file (for example
+`tests/extend_registry_ttl.rs`, `tests/homoglyph_corpus.rs`,
+`tests/pagination_parity.rs`, `tests/zero_address.rs`), next to the tests that
+prove it. Prose `*_SUMMARY.md` files are not kept under `tests/`: they drift
+from the code and give reviewers false confidence about what is covered.
+Operator-facing guarantees belong in the docs above.
+>>>>>>> origin/main
