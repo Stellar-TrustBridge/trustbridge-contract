@@ -258,6 +258,38 @@ Threat-model properties:
   delay timer continues. However, `execute_admin_transfer` checks
   `require_not_paused`, so execution is blocked while paused.
 - `get_admin_transfer()` exposes the pending proposal for monitoring.
+- `has_admin_role(caller)` reports only the **stored** admin (`ADMIN_KEY`). It
+  is `false` for a `Role::Admin` holder that is not the stored admin, stays
+  with the outgoing admin while a proposal is pending, and flips atomically on
+  execution.
+- After execution the previous admin loses every admin-only capability: each
+  entrypoint gated on the stored admin (`pause`, `set_role`, `set_guardian`,
+  `add_reserved`, `propose_admin_transfer`, exports, …) refuses a call signed
+  only by the previous admin, and `emergency_pause` returns `NotAuthorized`.
+
+`execute_admin_transfer` failure modes (no state change, no
+`AdminTransferExecutedEvent`):
+
+| Condition | Result |
+|---|---|
+| No pending proposal (never proposed, cancelled, or already executed) | `NoPendingAdminTransfer` (28) |
+| `caller` is not the proposed `new_admin` (including the current admin) | `NotAuthorized` |
+| Ledger time is before `executable_at` | `AdminTransferDelayActive` (27) |
+| `caller` did not sign | Host auth failure |
+| Contract paused | `Paused` (7) |
+| `caller` is the zero address | `ZeroAddress` (16) |
+
+On success exactly one `AdminTransferExecutedEvent` is published with the new
+admin as its topic and `previous_admin` / `timestamp` as data.
+
+Covered through the generated contract client in `tests/auth_matrix.rs`
+(Issue #1081):
+
+```bash
+cargo test --test auth_matrix admin_transfer
+cargo test --test auth_matrix has_admin_role
+cargo test --test auth_matrix previous_admin_loses_every_admin_only_capability
+```
 
 ### Legacy note (pre-#195)
 

@@ -28,10 +28,14 @@
 
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
-    vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
+    vec,
+    xdr::{ContractEventBody, ContractEventV0, ScVal},
+    Address, Bytes, BytesN, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
-use trustbridge_contract::{ContractError, OracleProof, Role, TrustBridgeContract};
+use trustbridge_contract::{
+    ContractError, OracleProof, Role, TrustBridgeContract, TrustBridgeContractClient,
+};
 
 const MATRIX: &str = include_str!("auth_matrix.csv");
 const LIB_SRC: &str = include_str!("../src/lib.rs");
@@ -858,4 +862,328 @@ fn test_admin_transfer_wrong_candidate_is_not_authorized() {
             Err(ContractError::NotAuthorized)
         );
     });
+}
+
+// ── has_admin_role / execute_admin_transfer through the contract client ─────
+//
+// Issue #1081: after a completed hand-over the previous admin must lose every
+// admin-only capability (key-compromise recovery path). These tests drive the
+// generated `TrustBridgeContractClient` and reuse the matrix `Fixture`,
+// `plan` and `invoke` helpers instead of duplicating setup.
+
+/// Delay used for every proposal below; the fixture clock starts at 1_000.
+const TRANSFER_DELAY: u64 = 60;
+
+/// Entrypoints gated on the stored admin (`get_admin(..).require_auth()` or
+/// `is_admin_caller`). Each one has an `admin` row expecting `Ok` and a
+/// `random` row expecting `NotAuthorized` in `tests/auth_matrix.csv`, and a
+/// `plan` arm that does not hard-code `fx.admin` as an argument.
+const ADMIN_ONLY_OPS: &[&str] = &[
+    "pause",
+    "unpause",
+    "emergency_pause",
+    "set_guardian",
+    "remove_guardian",
+    "set_role",
+    "set_role_delay",
+    "set_role_with_expiry",
+    "add_verifier",
+    "remove_verifier",
+    "add_reserved",
+    "get_reserved_list",
+    "propose_admin_transfer",
+    "cancel_admin_transfer",
+    "set_verify_limit",
+    "set_audit_config",
+    "set_bot_status",
+    "set_attestation_required",
+    "set_batch_remove_threshold",
+    "set_provenance_digests",
+    "get_all_registered",
+    "get_registered_page",
+    "repair_index",
+];
+
+fn client(fx: &Fixture) -> TrustBridgeContractClient<'_> {
+    TrustBridgeContractClient::new(&fx.env, &fx.contract_id)
+}
+
+/// Proposes `new_admin` as the current admin (all auths mocked).
+fn propose_transfer(fx: &Fixture, new_admin: &Address) {
+    fx.env.mock_all_auths();
+    client(fx).propose_admin_transfer(new_admin, &TRANSFER_DELAY);
+}
+
+/// Moves the ledger clock past the proposal delay.
+fn elapse_transfer_delay(fx: &Fixture) {
+    let now = fx.env.ledger().timestamp();
+    fx.env.ledger().set_timestamp(now + TRANSFER_DELAY);
+}
+
+/// Runs a full propose → delay → execute hand-over to a fresh address and
+/// returns it. Execution is signed by the candidate only.
+fn complete_transfer(fx: &Fixture) -> Address {
+    let new_admin = Address::generate(&fx.env);
+    propose_transfer(fx, &new_admin);
+    elapse_transfer_delay(fx);
+    fx.env.mock_all_auths();
+    client(fx).execute_admin_transfer(&new_admin);
+    new_admin
+}
+
+fn to_scval(env: &Env, v: Val) -> ScVal {
+    ScVal::try_from_val(env, &v).unwrap()
+}
+
+/// `AdminTransferExecutedEvent`s published by the fixture contract in the
+/// last invocation.
+fn executed_events(fx: &Fixture) -> std::vec::Vec<ContractEventV0> {
+    let name = to_scval(
+        &fx.env,
+        Symbol::new(&fx.env, "admin_transfer_executed_event").to_val(),
+    );
+    let filtered = fx.env.events().all().filter_by_contract(&fx.contract_id);
+    filtered
+        .events()
+        .iter()
+        .filter_map(|e| {
+            let ContractEventBody::V0(v0) = &e.body;
+            (v0.topics.first() == Some(&name)).then(|| v0.clone())
+        })
+        .collect()
+}
+
+/// Reads one field out of an event's map-encoded data payload.
+fn event_field(env: &Env, event: &ContractEventV0, field: &str) -> Option<ScVal> {
+    let key = to_scval(env, Symbol::new(env, field).to_val());
+    let ScVal::Map(Some(map)) = &event.data else {
+        panic!("event data is not a map: {:?}", event.data);
+    };
+    map.0.iter().find(|e| e.key == key).map(|e| e.val.clone())
+}
+
+/// Happy path: `has_admin_role` follows the stored admin across a completed
+/// transfer, roles move with it, and exactly one executed event is emitted.
+#[test]
+fn test_has_admin_role_before_and_after_completed_transfer() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let old_admin = fx.admin.clone();
+    let new_admin = Address::generate(&fx.env);
+
+    // Before: only the stored admin is the admin. A `Role::Admin` holder
+    // (`second_admin`) is not, and neither is the future candidate.
+    assert!(c.has_admin_role(&old_admin));
+    assert!(!c.has_admin_role(&new_admin));
+    assert!(!c.has_admin_role(&fx.second_admin));
+    assert!(!c.has_admin_role(&fx.random));
+
+    // A pending proposal changes nothing until it is executed.
+    propose_transfer(&fx, &new_admin);
+    assert!(c.has_admin_role(&old_admin));
+    assert!(!c.has_admin_role(&new_admin));
+    let pending = c.get_admin_transfer().expect("proposal must be stored");
+    assert_eq!(pending.new_admin, new_admin);
+    assert_eq!(pending.proposed_by, old_admin);
+    assert_eq!(pending.executable_at, 1_000 + TRANSFER_DELAY);
+
+    elapse_transfer_delay(&fx);
+    fx.env.mock_auths(&[MockAuth {
+        address: &new_admin,
+        invoke: &MockAuthInvoke {
+            contract: &fx.contract_id,
+            fn_name: "execute_admin_transfer",
+            args: vec![&fx.env, new_admin.into_val(&fx.env)],
+            sub_invokes: &[],
+        },
+    }]);
+    c.execute_admin_transfer(&new_admin);
+
+    // Exactly one executed event: topic = new admin, data = previous admin.
+    let events = executed_events(&fx);
+    assert_eq!(events.len(), 1, "expected one AdminTransferExecutedEvent");
+    let event = &events[0];
+    assert_eq!(
+        event.topics.get(1),
+        Some(&to_scval(&fx.env, new_admin.into_val(&fx.env)))
+    );
+    assert_eq!(
+        event_field(&fx.env, event, "previous_admin"),
+        Some(to_scval(&fx.env, old_admin.into_val(&fx.env)))
+    );
+    assert_eq!(
+        event_field(&fx.env, event, "timestamp"),
+        Some(to_scval(&fx.env, (1_000 + TRANSFER_DELAY).into_val(&fx.env)))
+    );
+
+    // After: the candidate is the only admin and the proposal is consumed.
+    assert!(!c.has_admin_role(&old_admin));
+    assert!(c.has_admin_role(&new_admin));
+    assert!(c.get_admin_transfer().is_none());
+    assert!(!c.has_role(&old_admin, &Role::Admin));
+    assert_eq!(c.get_role(&new_admin), Some(Role::Admin));
+
+    // Replaying the execution is refused: the proposal no longer exists.
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&new_admin),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(c.has_admin_role(&new_admin));
+}
+
+/// The previous admin loses every admin-only capability once the transfer is
+/// executed, while the new admin gains each of them. Each operation runs on a
+/// fresh fixture so its preconditions come from the matrix `plan`.
+#[test]
+fn test_previous_admin_loses_every_admin_only_capability_after_transfer() {
+    let rows = rows();
+    for op in ADMIN_ONLY_OPS {
+        assert!(
+            rows.iter()
+                .any(|r| r.operation == *op && r.actor == "admin" && r.expected.is_none()),
+            "`{op}` has no `admin,` Ok row in auth_matrix.csv"
+        );
+        assert!(
+            rows.iter().any(|r| r.operation == *op
+                && r.actor == "random"
+                && r.expected.as_deref() == Some("NotAuthorized")),
+            "`{op}` has no `random,NotAuthorized` row in auth_matrix.csv"
+        );
+
+        // Old admin, signing alone, is refused after the hand-over.
+        let fx = Fixture::new();
+        let old_admin = fx.admin.clone();
+        complete_transfer(&fx);
+        let call = plan(&fx, op, &old_admin);
+        let outcome = invoke(&fx, Some(&old_admin), &call, false);
+        assert!(
+            !matches!(outcome, Outcome::Ok),
+            "`{op}`: previous admin still succeeds after execute_admin_transfer"
+        );
+        assert!(!client(&fx).has_admin_role(&old_admin));
+
+        // Positive control: the new admin, signing alone, succeeds — so the
+        // refusal above is about identity, not a broken call.
+        let fx = Fixture::new();
+        let new_admin = complete_transfer(&fx);
+        let call = plan(&fx, op, &new_admin);
+        let outcome = invoke(&fx, Some(&new_admin), &call, false);
+        assert!(
+            matches!(outcome, Outcome::Ok),
+            "`{op}`: new admin refused after execute_admin_transfer: {outcome:?}"
+        );
+    }
+}
+
+/// Failure path: executing before any proposal exists returns
+/// `NoPendingAdminTransfer` and leaves the admin unchanged.
+#[test]
+fn test_execute_admin_transfer_without_proposal_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(executed_events(&fx).is_empty());
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+
+    // A cancelled proposal is equivalent to none at all.
+    propose_transfer(&fx, &candidate);
+    fx.env.mock_all_auths();
+    c.cancel_admin_transfer();
+    elapse_transfer_delay(&fx);
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::NoPendingAdminTransfer))
+    );
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+}
+
+/// Failure path: anyone other than the proposed candidate — a random
+/// address, another `Role::Admin` holder, or the current admin itself — is
+/// refused with `NotAuthorized`, and the proposal survives for the candidate.
+#[test]
+fn test_execute_admin_transfer_by_wrong_address_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+    elapse_transfer_delay(&fx);
+
+    for wrong in [&fx.random, &fx.second_admin, &fx.admin] {
+        fx.env.mock_all_auths();
+        assert_eq!(
+            c.try_execute_admin_transfer(wrong),
+            Err(Ok(ContractError::NotAuthorized))
+        );
+        assert!(executed_events(&fx).is_empty());
+        assert!(c.has_admin_role(&fx.admin));
+        assert!(!c.has_admin_role(&candidate));
+        assert_eq!(c.get_admin_transfer().unwrap().new_admin, candidate);
+    }
+
+    // The genuine candidate can still complete the hand-over.
+    fx.env.mock_all_auths();
+    c.execute_admin_transfer(&candidate);
+    assert!(c.has_admin_role(&candidate));
+    assert!(!c.has_admin_role(&fx.admin));
+}
+
+/// Failure path: the candidate cannot execute before `executable_at`; at the
+/// exact boundary execution succeeds.
+#[test]
+fn test_execute_admin_transfer_before_delay_is_refused() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+
+    fx.env.ledger().set_timestamp(1_000 + TRANSFER_DELAY - 1);
+    fx.env.mock_all_auths();
+    assert_eq!(
+        c.try_execute_admin_transfer(&candidate),
+        Err(Ok(ContractError::AdminTransferDelayActive))
+    );
+    assert!(executed_events(&fx).is_empty());
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(c.get_admin_transfer().is_some());
+
+    fx.env.ledger().set_timestamp(1_000 + TRANSFER_DELAY);
+    fx.env.mock_all_auths();
+    c.execute_admin_transfer(&candidate);
+    assert!(c.has_admin_role(&candidate));
+    assert_eq!(executed_events(&fx).len(), 1);
+}
+
+/// Failure path: execution signed by someone other than `caller` is a host
+/// auth failure, not a silent success; the admin is unchanged.
+#[test]
+fn test_execute_admin_transfer_requires_candidate_signature() {
+    let fx = Fixture::new();
+    let c = client(&fx);
+    let candidate = Address::generate(&fx.env);
+    propose_transfer(&fx, &candidate);
+    elapse_transfer_delay(&fx);
+
+    // Only the outgoing admin signs; the candidate does not.
+    let call = call(
+        "execute_admin_transfer",
+        vec![&fx.env, candidate.into_val(&fx.env)],
+    );
+    let outcome = invoke(&fx, Some(&fx.admin), &call, false);
+    assert!(
+        matches!(outcome, Outcome::Host(_)),
+        "unsigned execute must fail auth, got {outcome:?}"
+    );
+    assert!(c.has_admin_role(&fx.admin));
+    assert!(!c.has_admin_role(&candidate));
+    assert!(c.get_admin_transfer().is_some());
 }
