@@ -45,7 +45,7 @@ FUTURENET_DRY_RUN ?= false
 .PHONY: help build build-legacy test fuzz bench bench-export bench-username bench-double-verify \
 	bench-register-budget bench-max-username simulate-pause-flow testnet-checklist check-make-targets \
 	fmt lint docs docs-check check ci clean futurenet-smoke check-export-layout \
-	test-homoglyph test-audit-config error-codes-test test-env-example test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
+	test-homoglyph test-audit-config error-codes-test event-topics-test event-topics-message-test test-env-example test-rehearsal fuzz-parser soak-cursor soak-register-verify storage-keys-check \
 	storage-footprint-check storage-rent-check storage-rent-estimator storage-rent-estimator-golden \
 	test-trustbridge-client test-simulate-pause test-simulate-register test-bulk-verify test-validate-registry test-event-indexer test-bulk-revoke \
 	simulate-register simulate-register-max simulate-register-compare \
@@ -366,8 +366,10 @@ event-topics: ## Verify the indexer's topic table matches src/events.rs (Issue #
 test-event-indexer: ## Compare mocked event-indexer JSONL output to its golden and test failures
 	bash scripts/test_event_indexer.sh
 
-event-topics-message-test: ## Pin the collision failure message format (Issue #794)
+event-topics-message-test: ## Self-test check_event_topics.sh drift, locale, and collision detection against temp copies (Issues #794, #1087; local-only)
 	bash scripts/test_check_event_topics_message.sh
+
+event-topics-test: event-topics-message-test ## Alias for event-topics-message-test (Issue #1087; local-only)
 
 bench-regression-test: ## Test threshold logic of check_bench_regression.sh (Issue #1049)
 	bash scripts/test_check_bench_regression.sh

@@ -228,7 +228,10 @@ consumers can filter by category without parsing XDR.
 The full table lives in `scripts/event_indexer.sh` (`TOPIC_TABLE`).
 `scripts/check_event_topics.sh` fails CI if the table falls out of step with
 `src/events.rs`; it's the source of truth for the check — don't duplicate its
-logic elsewhere.
+logic elsewhere. All `sort`, `uniq`, and `comm` calls inside
+`scripts/check_event_topics.sh` pin `LC_ALL=C` so byte-order comparisons stay
+locale-independent (preventing `comm: file is not in sorted order` under UTF-8
+collation locales such as `en_US.UTF-8`).
 
 ### Collision failure messages (Issue #794)
 
@@ -246,9 +249,26 @@ event-topics: duplicate event topics derived from src/events.rs (two structs map
 event-topics: rename one of the colliding structs so their snake_case names differ.
 ```
 
-`scripts/test_check_event_topics_message.sh` (`make event-topics-message-test`)
-pins this message format against a fixture collision so a future edit to the
-script can't silently regress back to a bare topic name with no location.
+`scripts/test_check_event_topics_message.sh` (`make event-topics-test` or
+`make event-topics-message-test`, local-only) self-tests
+`scripts/check_event_topics.sh` against isolated temporary copies without
+modifying the repository. It covers:
+
+- a **clean pair** (`src/events.rs` + `TOPIC_TABLE` matching) and **UTF-8 locale**
+  execution (`LC_ALL`/`LC_COLLATE`) verifying `comm: file is not in sorted order`
+  never occurs,
+- an **event missing from `TOPIC_TABLE`** (detected as absent),
+- a **stale `TOPIC_TABLE` row** no longer emitted by `src/events.rs`,
+- **two structs colliding on one derived symbol**, pinning the exact message
+  format above with both `file:line` locations,
+- a **duplicate `TOPIC_TABLE` row**, and
+- **empty/malformed inputs** (`src/events.rs` with no event structs, or
+  `scripts/event_indexer.sh` missing `TOPIC_TABLE`).
+
+```bash
+make event-topics-test
+# test_check_event_topics_message: OK — 8 cases, 51 assertions passed
+```
 
 The table below lists **every** published topic (Issue #754). The **Subgraph**
 column records how [`docs/subgraph/README.md`](subgraph/README.md) handles it:

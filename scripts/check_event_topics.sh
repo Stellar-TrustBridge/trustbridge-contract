@@ -19,6 +19,9 @@
 # is checked by scripts/check_subgraph_parity.py (`make subgraph-parity`,
 # Issue #754). Run both when adding or renaming an event.
 #
+# Self-tests live in scripts/test_check_event_topics_message.sh
+# (`make event-topics-test` / `make event-topics-message-test`, Issues #794, #1087).
+#
 # Usage:  ./scripts/check_event_topics.sh
 
 set -euo pipefail
@@ -36,14 +39,24 @@ fail() { printf 'event-topics: %s\n' "$1" >&2; FAILED=1; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+if [[ ! -f "$EVENTS_RS" ]]; then
+  fail "$EVENTS_RS is missing"
+  exit 1
+fi
+
+if [[ ! -f "$INDEXER" ]]; then
+  fail "$INDEXER is missing"
+  exit 1
+fi
+
 # --- 1. Topic symbols the contract actually emits.
 # `PascalCaseEvent` → `pascal_case_event`, matching the SDK's derivation.
 # Keep the struct name and source line alongside the derived topic so a
 # collision (step below) can be reported with enough detail to go fix it
 # without re-deriving it by hand (Issue #794).
-grep -noE '^pub struct [A-Za-z0-9]+Event' "$EVENTS_RS" \
+{ LC_ALL=C grep -noE '^pub struct [A-Za-z0-9]+Event' "$EVENTS_RS" || true; } \
   | sed 's/:pub struct /:/' \
-  | awk -F: '{
+  | LC_ALL=C awk -F: '{
       line = $1
       name = $2
       out = ""
@@ -66,7 +79,7 @@ cut -d'|' -f1 "$TMP/from_rust_raw.txt" > "$TMP/from_rust_topics_only.txt"
 # `#[contractevent]` derives the topic from the struct name, so two event
 # structs whose snake_case names match emit the same topic and the indexer
 # would silently label one `unknown`.
-DUPE_TOPICS="$(sort "$TMP/from_rust_topics_only.txt" | uniq -d)"
+DUPE_TOPICS="$(LC_ALL=C sort "$TMP/from_rust_topics_only.txt" | LC_ALL=C uniq -d)"
 if [[ -n "$DUPE_TOPICS" ]]; then
   fail "duplicate event topics derived from $EVENTS_RS (two structs map to the same topic):"
   while IFS= read -r topic; do
@@ -80,7 +93,7 @@ if [[ -n "$DUPE_TOPICS" ]]; then
   printf 'event-topics: rename one of the colliding structs so their snake_case names differ.\n' >&2
 fi
 
-sort -u "$TMP/from_rust_topics_only.txt" > "$TMP/from_rust.txt"
+LC_ALL=C sort -u "$TMP/from_rust_topics_only.txt" > "$TMP/from_rust.txt"
 
 if [[ ! -s "$TMP/from_rust.txt" ]]; then
   fail "no event structs found in $EVENTS_RS — has the file moved?"
@@ -88,11 +101,14 @@ if [[ ! -s "$TMP/from_rust.txt" ]]; then
 fi
 
 # --- 2. Symbols the indexer's table knows about.
-awk '
+# Use LC_ALL=C for both sort and comm so underscores and letters always sort in
+# byte order (avoiding `comm: file is not in sorted order` under UTF-8 locales,
+# Issue #1087).
+LC_ALL=C awk '
   /^TOPIC_TABLE="\$\(cat <<.TOPICS./ { inside = 1; next }
   inside && /^TOPICS$/              { inside = 0 }
   inside && /^[a-z0-9_]+\|/         { split($0, p, "|"); print p[1] }
-' "$INDEXER" | sort -u > "$TMP/from_table.txt"
+' "$INDEXER" | LC_ALL=C sort -u > "$TMP/from_table.txt"
 
 if [[ ! -s "$TMP/from_table.txt" ]]; then
   fail "could not parse TOPIC_TABLE out of $INDEXER"
@@ -100,25 +116,25 @@ if [[ ! -s "$TMP/from_table.txt" ]]; then
 fi
 
 # --- 3. Compare.
-MISSING="$(comm -23 "$TMP/from_rust.txt" "$TMP/from_table.txt")"
+MISSING="$(LC_ALL=C comm -23 "$TMP/from_rust.txt" "$TMP/from_table.txt")"
 if [[ -n "$MISSING" ]]; then
   fail "these events are emitted by $EVENTS_RS but absent from TOPIC_TABLE in $INDEXER:"
   sed 's/^/  /' <<<"$MISSING" >&2
   printf 'event-topics: add a `<symbol>|<event_kind>|<category>` row for each.\n' >&2
 fi
 
-STALE="$(comm -13 "$TMP/from_rust.txt" "$TMP/from_table.txt")"
+STALE="$(LC_ALL=C comm -13 "$TMP/from_rust.txt" "$TMP/from_table.txt")"
 if [[ -n "$STALE" ]]; then
   fail "TOPIC_TABLE in $INDEXER lists symbols no longer emitted by $EVENTS_RS:"
   sed 's/^/  /' <<<"$STALE" >&2
 fi
 
 # --- 4. Duplicate rows would make classification order-dependent.
-DUPES="$(awk '
+DUPES="$(LC_ALL=C awk '
   /^TOPIC_TABLE="\$\(cat <<.TOPICS./ { inside = 1; next }
   inside && /^TOPICS$/              { inside = 0 }
   inside && /^[a-z0-9_]+\|/         { split($0, p, "|"); print p[1] }
-' "$INDEXER" | sort | uniq -d)"
+' "$INDEXER" | LC_ALL=C sort | LC_ALL=C uniq -d)"
 if [[ -n "$DUPES" ]]; then
   fail "duplicate TOPIC_TABLE rows: $(tr '\n' ' ' <<<"$DUPES")"
 fi
@@ -171,7 +187,7 @@ else
         fail "resume is not idempotent: $FIRST_COUNT events became $SECOND_COUNT on re-run"
       fi
 
-      UNIQUE="$(jq -r .id "$JSONL" | sort -u | wc -l | tr -d ' ')"
+      UNIQUE="$(jq -r .id "$JSONL" | LC_ALL=C sort -u | wc -l | tr -d ' ')"
       if (( UNIQUE != SECOND_COUNT )); then
         fail "duplicate event ids in the log: $SECOND_COUNT lines, $UNIQUE unique ids"
       fi

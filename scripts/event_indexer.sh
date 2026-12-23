@@ -265,7 +265,7 @@ decode_topic_symbol() {
   [[ -z "$b64" || "$b64" == "null" ]] && { echo ""; return; }
 
   local decoded
-  decoded="$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -c 'a-zA-Z0-9_' '\n' | awk '
+  decoded="$(printf '%s' "$b64" | base64 -d 2>/dev/null | LC_ALL=C tr -c 'a-zA-Z0-9_' '\n' | awk '
     length($0) > length(best) { best = $0 }
     END { print best }
   ')" || decoded=""
