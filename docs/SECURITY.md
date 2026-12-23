@@ -1747,6 +1747,32 @@ scanner checks every signer class) and covered by dedicated tests in
 uninitialized contract returns `NotInitialized` (code 1). Both failures occur
 before any storage write.
 
+## Read-only entry points need no auth (Issue #1085)
+
+The GitHub Action and the dashboard call every public read with **no signer**.
+A read that accidentally grows a `require_auth` would fail closed for every org
+at once and stop payouts, without failing any test of the mutating paths. The
+auth matrix therefore has a second guard alongside "every `require_auth`
+entrypoint has a row":
+
+- Every `#[contractimpl]` function documented as "Read-only; no auth required"
+  (or "Read-only, no auth required") must have a `<name>,random,` row in
+  `tests/auth_matrix.csv` expecting `Ok`
+  (`every_read_only_entrypoint_has_a_random_ok_row`). A row that expects an
+  error, or that only signs as a privileged actor, does not count.
+- The same guard fails if the body of a documented read calls `require_auth`.
+- `read_only_entrypoints_succeed_with_no_signer` replays each documented read
+  with no signer at all (`mock_auths(&[])`), so a `caller.require_auth()` on an
+  address argument cannot hide behind a signing `random` row.
+
+When adding a public getter documented as read-only, add a
+`<name>,random,` row and a dispatcher arm in `plan()`; when a read genuinely
+needs auth, change its doc comment and add the auth rows instead.
+
+```bash
+cargo test --test auth_matrix
+```
+
 ## On-Chain Audit Logging
 
 The contract records structured `AuditLogEntry` values into instance storage on

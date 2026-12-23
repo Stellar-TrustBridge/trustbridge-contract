@@ -499,10 +499,12 @@ One public read endpoint exposes this flag (no auth required, works while paused
 get_pending_reverify(offset: u32, limit: u32) -> Result<Vec<String>, ContractError>
 ```
 
-There is **no** public single-username `bool` query and no
-`get_pending_reverify_page` entrypoint. Per-username flag access is a
-crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
+There is **no** public single-username `bool` query. Per-username flag access
+is a crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
 [ABI.md § get_pending_reverify](ABI.md#get_pending_reverifyoffset-u32-limit-u32---resultvecstring-contracterror).
+The contract also exports a clamping variant, `get_pending_reverify_page`
+(Issue #208), described [below](#clamping-variant-get_pending_reverify_page-issues-208-1077);
+dashboards should prefer the strict `get_pending_reverify` read.
 
 | Behavior | Contract semantics |
 |---|---|
@@ -517,8 +519,10 @@ crate-internal storage helper (`src/storage.rs`), not part of the ABI — see
 ### Consumer flow for pending reverify pages (Issue #866)
 | `get_pending_reverify(offset, limit)` | Paginated scan — returns `Vec<String>` of usernames with the flag set |
 
-This is the only pending-reverify ABI entry point (`docs/abi.json`); there is no
-`get_pending_reverify(github_username) -> bool` or `get_pending_reverify_page`.
+This is the pending-reverify entry point listed in `docs/abi.json`; there is no
+`get_pending_reverify(github_username) -> bool`. (The clamping
+`get_pending_reverify_page` variant below is exported by the contract but is not
+the documented dashboard read.)
 To check a single username, scan the pages and compare canonical (ASCII
 lowercase) usernames locally. The response contains **usernames only** — no
 Stellar addresses or other sensitive data. A username is absent from the pages
@@ -585,6 +589,32 @@ walk, pause exemption, clear-on-verify, `InvalidBatchSize`, and
    offset until the queue is drained. This is cheaper than scanning all
    registrations individually and is authoritative. Restrict the username list
    to internal tooling; public views should show aggregate counts.
+
+### Clamping variant: `get_pending_reverify_page` (Issues #208, #1077)
+
+```text
+get_pending_reverify_page(offset: u32, limit: u32) -> Result<Vec<String>, ContractError>
+```
+
+Same flag, same public-but-sensitive username output, but different `limit`
+handling from `get_pending_reverify`:
+
+| Behavior | `get_pending_reverify_page` semantics |
+|---|---|
+| Auth / pause | None required; works while paused **and** while emergency-paused |
+| Output | Only usernames with the pending-reverify flag, in registry index order; unflagged, verified-in-place and re-verified names never appear |
+| `limit > 100` | **Clamped** to `MAX_PAGE_LIMIT` (`100`), including `u32::MAX` — never `InvalidBatchSize` |
+| `limit == 0` | Empty page (no default page size) |
+| `offset >= get_stats().total` | Empty page, never an error (also for `u32::MAX`) |
+| Repeated calls | Identical page; the read changes no state |
+| Uninitialized | `Err(NotInitialized)` (code 2) |
+| Wrong network | `Err(NetworkMismatch)` (code 30) — point the client at the matching network |
+
+Proof through the generated contract client (`page_client_*` tests):
+
+```bash
+cargo test --test dashboard_pending_reverify page_client
+```
 
 ### Relationship to verification flow
 

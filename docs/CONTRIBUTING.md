@@ -946,7 +946,10 @@ When adding a mutating public function, add rows for every meaningful actor
 boundary (especially Admin, Verifier, Revoker, Upgrader, registrant, and an
 unrelated address) and a dispatcher arm in `plan()` in `tests/auth_matrix.rs`.
 The driver fails when an entrypoint that calls `require_auth` has no row, or a
-row has no dispatcher arm.
+row has no dispatcher arm. A public getter documented as "Read-only; no auth
+required" also needs a `<name>,random,` row (expected `Ok`) and must succeed with
+no signer at all; see
+[SECURITY.md § Read-only entry points need no auth](SECURITY.md#read-only-entry-points-need-no-auth-issue-1085).
 
 This repo uses the Soroban SDK test host. Tests live in `src/lib.rs` inside `#[cfg(test)] mod test` for unit tests and in `tests/integration.rs` for integration tests.
 

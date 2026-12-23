@@ -1702,3 +1702,63 @@ Subgraph consumers: `RoleGrantPendingEvent` handler mapping lives in
 [docs/subgraph/schema.graphql](subgraph/schema.graphql); topic symbol coverage
 is enforced by `scripts/check_event_topics.sh` over `scripts/event_indexer.sh`
 `TOPIC_TABLE`. Dashboard state notes: [DASHBOARD_SYNC.md](DASHBOARD_SYNC.md).
+
+### Stopping a bad grant inside the window (Issue #1078)
+
+The delay is only useful if a grant can be stopped before it lands. During the
+window, `cancel_role_grant(target)` (admin-only) drops the queued grant and
+emits `RoleGrantCancelledEvent` (`address` topic, `admin`, `timestamp`); no role
+is granted and a later `activate_role(target)` fails with `NoPendingRoleGrant`
+(code 34, a typed error, never silent success). Cancelling an address with
+nothing queued — never queued, already cancelled, or already activated — also
+fails with `NoPendingRoleGrant` and emits nothing; an already-active role is
+left untouched (use `remove_role` to revoke it).
+
+```bash
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- cancel_role_grant --target $TARGET
+```
+
+| Step | Auth | Timing / result |
+|---|---|---|
+| `get_role_delay()` | none | `0` by default (grants are instant) |
+| `set_role_delay(secs)` | admin | `0` restores instant grants |
+| `set_role(target, role)` | admin | queues; `activate_at = now + delay`; emits `RoleGrantPendingEvent` |
+| `activate_role(target)` | admin | `RoleGrantNotReady` before `activate_at`; succeeds **at** `activate_at` (inclusive) |
+| `cancel_role_grant(target)` | admin | any time before activation, also after `activate_at` and while paused |
+
+Neither a random address nor the grant's own target can activate or cancel it.
+Covered through the generated contract client by the
+`test_role_delay_client_*` tests: `cargo test --test role_lifecycle role_delay_client`.
+
+## Address rotation delay (Issue #234)
+
+`get_rotation_delay()` defaults to `0` (direct dual-auth address changes via
+`register`). Once the admin sets `set_rotation_delay(seconds)`, an address
+change must go through `request_address_rotation(github_username, new_address)`
+→ wait → `execute_address_rotation(github_username)`, and `register` rejects a
+direct change with `RotationRequired`. Only the admin can change the delay.
+
+| Step | Auth | Result / event |
+|---|---|---|
+| `request_address_rotation` | current holder **and** `new_address` | `RotationRequestedEvent` with `executable_at = now + delay`; reads keep the current address |
+| `execute_address_rotation` | `new_address` | `RotationNotReady` before `executable_at`; succeeds **at** `executable_at`; `RotationExecutedEvent`; verification cleared and username flagged pending re-verify |
+| `cancel_address_rotation(caller, github_username)` | `caller` = current holder or admin | `RotationCancelledEvent` (`cancelled_by`); anyone else, including the incoming address, gets `NotAuthorized` |
+
+After execution there is nothing left to cancel: `cancel_address_rotation`
+returns `NoRotationPending` and the executed address stays in place. To stop a
+rotation, cancel **before** `executable_at`.
+
+```bash
+# Arm a 24h delay, then cancel a rotation nobody asked for
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- set_rotation_delay --seconds 86400
+stellar contract invoke --id $CONTRACT_ID --network testnet -- get_pending_rotation --github_username $GITHUB_USER
+stellar contract invoke --id $CONTRACT_ID --source-account admin-identity --network testnet --send=yes \
+  -- cancel_address_rotation --caller $ADMIN --github_username $GITHUB_USER
+```
+
+Covered through the generated contract client by
+`tests/integration.rs::rotation_delay_client`:
+`cargo test --test integration rotation_delay_client`. Threat model:
+[SECURITY.md § Address Rotation Delay](SECURITY.md#address-rotation-delay-issue-234).
