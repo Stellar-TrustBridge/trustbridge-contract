@@ -755,6 +755,34 @@ separately applied `RemovedEvent` deliveries delete/tombstone the same username.
 Do not call an empty result or a short first page proof of completion—trust
 `has_more` and `next_cursor`, and continue to the final empty tail state.
 
+## RBAC mirror: role holders (Issue #228)
+
+Dashboards mirror who holds which role with two reads, both read-only, no
+auth, and available while paused:
+
+- `get_role_holder_count()` — the length of the role enumeration index.
+- `get_role_holders(offset, limit)` — one page of `(address, role)` pairs in
+  grant order (oldest first; the admin is included).
+
+| Input / situation | Behaviour |
+|-------------------|-----------|
+| `limit = 0` | Uses the cap, `MAX_ROLE_PAGE_LIMIT` (50) |
+| `limit > 50` | Clamped to 50 |
+| `offset >= get_role_holder_count()` | Empty page, never an error |
+| Re-grant to an address already in the index | Count unchanged, no duplicate row |
+| `remove_role` | Count decreases by one; idempotent on a second call |
+| Grant **expired** (lazy expiry) | Still counted until `remove_role`; **skipped** by `get_role_holders` |
+
+Walk pages by advancing `offset` by the requested window (not by the number of
+rows returned) until `offset >= get_role_holder_count()`. With no expired
+grants, the rows returned equal `get_role_holder_count()`; when they differ,
+the gap is exactly the number of lapsed grants awaiting `remove_role` — treat
+that as "expired, needs cleanup", not as drift. Any other mismatch, or a row
+for an address the mirror does not know, is real drift: re-sync from offset 0.
+A `remove_role` compacts the index and shifts later offsets down, so restart
+the walk if one lands mid-sync. Covered by `tests/role_holder_paging.rs`
+(`cargo test --test role_holder_paging`).
+
 ## Event topic classification (Issue #399)
 
 `scripts/event_indexer.sh` is the reference indexer for this guide. Beyond
