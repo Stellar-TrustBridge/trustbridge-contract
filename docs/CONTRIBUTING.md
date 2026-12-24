@@ -69,8 +69,8 @@ Local-only make targets (not run by `.github/workflows/ci.yml`):
 `make test-trustbridge-client`, `make test-simulate-pause`,
 `make storage-check`, `make storage-keys-check`, `make docs`,
 `make abi`, `make abi-entrypoints-golden`, `make changelog-abi-check`,
-`make version-parity-check`, `make error-codes`, `make event-topics`,
-`make event-topics-message-test`, `make wasm-hash-pin-test`,
+`make version-parity-check`, `make error-codes`, `make error-codes-test`, `make event-topics`,
+`make event-topics-test`, `make event-topics-message-test`, `make wasm-hash-pin-test`,
 `make test-event-indexer`, `make subgraph-parity`, `make storage-rent-estimator-golden`,
 `make demo-e2e`, `make test-demo-e2e`, `make futurenet-smoke`, `make dr-test`,
 `make deploy-testnet`, `make deploy-mainnet`, `make clean`, and the

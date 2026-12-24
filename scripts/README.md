@@ -9,7 +9,7 @@ out of the repo, and default to **testnet** (never mainnet).
 | `deploy.sh` | Build + deploy + `initialize` a fresh instance. |
 | `demo_e2e.sh` | One-shot happy path: register → verify → lookup → export. |
 | `event_indexer.sh` | **Reference event indexer** — tails contract events into local JSONL with an on-disk resume cursor (Issue #288) and classifies topic symbols (Issue #399). See below. |
-| `check_event_topics.sh` | Fails if the indexer's topic table drifts from `src/events.rs`, and asserts replay idempotency (Issue #399). |
+| `check_event_topics.sh` | Fails if the indexer's topic table drifts from `src/events.rs` (using locale-independent `LC_ALL=C` sort/comm), and asserts replay idempotency (Issues #399, #1087). |
 | `test_event_indexer.sh` | Golden-tests the mock `getEvents` output and malformed/RPC failure handling. Run with `make test-event-indexer`. |
 | `check_error_codes.sh` | Fails if `ContractError` discriminants disagree across the enum, `from_code`, the golden file, and `docs/ABI.md` (Issue #402). |
 | `test_check_error_codes.sh` | Self-test for `check_error_codes.sh` against temporary copies: clean tree, renumbered variant, variant missing from the golden, missing `docs/ABI.md` row, duplicate code, and unparseable enum, asserting exit codes and messages (Issue #1086). Run with `make error-codes-test`. |
@@ -67,7 +67,7 @@ on-chain state the script changes; temp files removed on exit are noted).
 | `check_subgraph_parity.py` | Check that every contract event topic has a Graph mapping or waiver and appears in the `docs/EVENT_INDEXING.md` topic table. | `subgraph-parity` | `python3` | none | nothing |
 | `generate_abi_json.py` | Generate `docs/abi.json` and the public-entrypoint golden from `docs/ABI.md`; `--check` only compares. | `abi` (writes), `abi-entrypoints-golden` (writes), `abi-check` (read-only) | `python3` | none | `docs/abi.json`, `tests/testdata/abi/public_entrypoints.golden.json` (not with `--check`) |
 | `test_check_bench_regression.sh` | Threshold-logic tests for `check_bench_regression.sh` (Issue #1049). | `bench-regression-test` | — | none | temp files only |
-| `test_check_event_topics_message.sh` | Pins the duplicate-topic failure message of `check_event_topics.sh` (Issue #794). | `event-topics-message-test` | — | none | temp files only |
+| `test_check_event_topics_message.sh` | Detection self-tests for `check_event_topics.sh` against temp copies: clean pair, UTF-8 locale independence, missing event, stale row, colliding structs + message format, duplicate row, and empty/malformed inputs (Issues #794, #1087). | `event-topics-test`, `event-topics-message-test` | — | none | temp files only |
 | `test_check_export_layout.sh` | Self-test for `check_export_layout.sh`: one matching layout and three failure shapes (Issue #1051). | — | `jq` | none | temp files only |
 | `test_check_version_parity.sh` | Tests `check_version_parity.sh` against fixture version files (Issue #1052). | `version-parity-test` | `awk` | none | temp files only |
 | `test_check_docs_index.sh` | Self-test for `check_docs_index.sh`: real index passes, unlinked doc, missing index, docs directory without docs. | `docs-index-check` | `grep` | none | temp files only |
