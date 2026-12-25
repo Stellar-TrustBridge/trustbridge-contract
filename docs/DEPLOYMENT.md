@@ -454,6 +454,13 @@ GitHub identity for each username _before_ running the bulk verify.
 The default pace is 500 ms between invocations. For large batches (>50 usernames) or when
 hitting HTTP 429 responses, increase `--pace-ms` to 1000–2000 ms.
 
+### Mainnet safety
+
+On mainnet, add `--yes` (or `CONFIRM=yes` for `make bulk-verify`) or type
+`yes` at the interactive prompt. A non-interactive run without `--yes` is
+refused before any transaction is submitted, and the confirmation is recorded
+once in the audit log as a `scope: "run"` entry.
+
 ### Usage
 
 ```bash
